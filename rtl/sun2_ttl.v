@@ -1,4 +1,3 @@
-`define DEBUG_IO 1
 // Sun2 "guts" in verilog
 //
 // Pretty much a straight transcription of the schematics into verilog,
@@ -19,7 +18,7 @@
 		   output P_BERR_n,
 		   inout  P_DTACK_n,
 		   output P_BR_n,
-		   input  P_BGACK_n,
+		   output  P_BGACK_n,
 
 		   inout  P_RESET_n,
 		   inout  P_HALT_n,
@@ -79,6 +78,10 @@
 		   inout  P_D14,
 		   inout  P_D15
 		   );
+
+    // name discrepancy between the 68000 and the schematics
+    wire  P_BACK_n;
+    assign P_BGACK_n = P_BACK_n;
 
     wire [15:0] p_databus;
     assign p_databus = { P_D15, P_D14, P_D13, P_D12, P_D11, P_D10, P_D9, P_D8,
@@ -272,7 +275,7 @@ assign AS = ~P_AS_n;
 		    .Q(C_S5),
 		    .Q_n(C_S5_n));
    
-   ttl_74F74 u205_a(.D(C_S6),
+   ttl_74F74 u205_a(.D(C_S5),
 		    .CLK(C100_n),
 		    .S(H1),
 		    .R(AS),
@@ -325,15 +328,15 @@ assign AS = ~P_AS_n;
    
    pal20L10_u212 u212(.I0(P1_A18_n),
 		      .I1(P1_A19_n),
-		      .I2(P1_AC_n),
-		      .I3(P1_NHEN_n),
+		      .I2(P1_A0_n),
+		      .I3(P1_BHEN_n),
 		      .I4(P1_MRDC_n),
 		      .I5(P1_MRWC_n),
 		      .I6(PROTERR_n),
 		      .I7(EN_DVMA),
 		      .I8(C_S7),
 		      .I9(PARERR),
-		      .I10(MROC_n),
+		      .I10(MRDC_n),
 		      .I11(IORC_n),
 		      .O0(P1IOP_n),
 		      .O1(DATAEN_n),
@@ -672,7 +675,7 @@ wire XEN_n = 1'b1;
 		      .A9(IA20),
 		      .A10(IA21),
 		      .A11(IA22),
-		      .WE_n(WR_PMAP1U_n),
+		      .WE_n(WR_PMAP1L_n),
 		      .CE_n(1'b0),
 		      .D0(MA18),
 		      .D1(MA17),
@@ -694,7 +697,7 @@ wire XEN_n = 1'b1;
 		      .A9(IA20),
 		      .A10(IA21),
 		      .A11(IA22),
-		      .WE_n(WR_PMAP1U_n),
+		      .WE_n(WR_PMAP1L_n),
 		      .CE_n(1'b0),
 		      .D0(MA14),
 		      .D1(MA13),
@@ -733,8 +736,8 @@ wire XEN_n = 1'b1;
 		     .Q2(MOD),
 		     .Q3(ACC),
 		     .O2(P_BACK_n),
-		     .O3(C_S6),
-		     .CLK(C_S6),
+		     .O3(C_S5),
+		     .CLK(C_S5),
 		     .OE_n(C_S6_n));
 
    wire WR_PMAP0X_n;
@@ -974,7 +977,7 @@ wire XEN_n = 1'b1;
 		   .A2(RW),
 		   .F1(ERR),
 		   .F2(DS_n),
-		   .F3(C_S6),
+		   .F3(C_S5),
 		   .Q0(RD_RAM_n),
 		   .Q1(RD_IO_n),
 		   .Q2(MRDC_n),
@@ -1555,14 +1558,14 @@ wire XEN_n = 1'b1;
 		    .D6(P_A5),
 		    .D7(P_A6),
 		    .D8(P_A7),
-		    .Q1(P1_A0),
-		    .Q2(P1_A1),
-		    .Q3(P1_A2),
-		    .Q4(P1_A3),
-		    .Q5(P1_A4),
-		    .Q6(P1_A5),
-		    .Q7(P1_A6),
-		    .Q8(P1_A7),
+		    .Q1(P1_A0_n),
+		    .Q2(P1_A1_n),
+		    .Q3(P1_A2_n),
+		    .Q4(P1_A3_n),
+		    .Q5(P1_A4_n),
+		    .Q6(P1_A5_n),
+		    .Q7(P1_A6_n),
+		    .Q8(P1_A7_n),
 		    .EN(en),
 		    .OE_n(AEN_n));
    
