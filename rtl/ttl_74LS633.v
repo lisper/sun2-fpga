@@ -1,3 +1,10 @@
+// 74LS533: octal transparent latch with inverting tri state outputs
+// (U700-U702 and U706-U708, the Multibus address latches).  The file
+// and module are called 633 for historical reasons.
+//
+// The latch is transparent while EN (pin 11) is high and holds when it
+// goes low.  OE_n (pin 1) low enables the outputs.
+
 module ttl_74LS633 (input D1,
 		    input D2,
 		    input D3,
@@ -17,13 +24,22 @@ module ttl_74LS633 (input D1,
 		    input EN,
 		    input OE_n);
 
-   assign Q1 = (~EN & ~OE_n) ? D1 : 1'bz;
-   assign Q2 = (~EN & ~OE_n) ? D2 : 1'bz;
-   assign Q3 = (~EN & ~OE_n) ? D3 : 1'bz;
-   assign Q4 = (~EN & ~OE_n) ? D4 : 1'bz;
-   assign Q5 = (~EN & ~OE_n) ? D5 : 1'bz;
-   assign Q6 = (~EN & ~OE_n) ? D6 : 1'bz;
-   assign Q7 = (~EN & ~OE_n) ? D7 : 1'bz;
-   assign Q8 = (~EN & ~OE_n) ? D8 : 1'bz;
-   
+   wire [7:0] in;
+   reg [7:0]  r;
+
+   assign in = { D8,D7,D6,D5,D4,D3,D2,D1 };
+
+   always @(EN or in)
+     if (EN)
+       r = in;
+
+   assign Q1 = ~OE_n ? ~r[0] : 1'bz;
+   assign Q2 = ~OE_n ? ~r[1] : 1'bz;
+   assign Q3 = ~OE_n ? ~r[2] : 1'bz;
+   assign Q4 = ~OE_n ? ~r[3] : 1'bz;
+   assign Q5 = ~OE_n ? ~r[4] : 1'bz;
+   assign Q6 = ~OE_n ? ~r[5] : 1'bz;
+   assign Q7 = ~OE_n ? ~r[6] : 1'bz;
+   assign Q8 = ~OE_n ? ~r[7] : 1'bz;
+
 endmodule

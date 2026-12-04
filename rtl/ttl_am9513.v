@@ -1,6 +1,25 @@
 //
-// // Partial implementation of AMD 9513 timer module
+// Am9513 system timing controller (U804)
 //
+// A register level model along the lines of the one in
+// ../cpu/sim/sun2_dev.h, which is enough for the Sun-2 boot PROM and
+// for SunOS: five 16 bit down counters clocked from the internal
+// frequency scaler, the load, hold and mode registers reached through
+// the data pointer, the arm/load/disarm/save commands, and outputs that
+// toggle or go high at terminal count and can be set and cleared by
+// command.
+//
+// Not modelled: 8 bit bus mode (the Sun always selects 16 bit mode),
+// the gate and source inputs, counting up or in BCD, the alarm
+// registers and comparators, and FOUT.
+//
+// CD_n is the chip's C/D\ pin: high for the command and status port,
+// low for the data port.
+//
+// X2 is taken as the F1 clock; F2 to F5 are F1 divided by 16, 256,
+// 4096 and 65536.
+//
+// +define+am9513_debug prints the writes.
 
 module ttl_am9513 (inout [15:0] D,
 		   input  CD_n,
@@ -27,361 +46,250 @@ module ttl_am9513 (inout [15:0] D,
 		   output OUT4,
 		   output OUT5);
 
-   reg [15:0] data_out = 0;
-   wire [15:0] status_out;
-   wire read, write, clk;
-   wire [15:0] bus_out;
+   wire        clk = X2;
 
-   reg [15:0] cmd = 0;
+   reg [15:0]  mode[1:5];
+   reg [15:0]  load[1:5];
+   reg [15:0]  hold[1:5];
+   reg [15:0]  cnt[1:5];
+   reg [5:1]   armed;
+   reg [5:1]   out;
+   reg [15:0]  mm;		// master mode
+   reg [4:0]   dp;		// data pointer: element in 4:3, group in 2:0
+   reg [15:0]  presc;		// frequency scaler
 
-   wire [15:0] data_in;
-   assign data_in = D;
-
-   wire [5:0] src;
-   assign src = { SRC6, SRC5, SRC4, SRC3, SRC2, SRC1 };
-
-   wire [4:0] gat;
-   assign gat = { GAT5, GAT4, GAT3, GAT2, GAT1 };
-
-   reg [5:0] out = 0;
-   assign OUT5 = out[5];
-   assign OUT4 = out[4];
-   assign OUT3 = out[3];
-   assign OUT2 = out[2];
    assign OUT1 = out[1];
+   assign OUT2 = out[2];
+   assign OUT3 = out[3];
+   assign OUT4 = out[4];
+   assign OUT5 = out[5];
 
-   assign clk = X2;
-   assign read = ~RD_n & ~CS_n;
-   assign write = ~WR_n & ~CS_n;
+   wire [2:0]  grp = dp[2:0];
+   wire [1:0]  elt = dp[4:3];
+   wire        grp_ctr = (grp >= 3'd1 && grp <= 3'd5);
 
-   assign bus_out = CD_n ? status_out : data_out;
-   assign D = read ? bus_out : 16'bz;
+   // ---- bus side ----
+   //
+   // A write is taken at the end of the strobe, with the data that was
+   // on the bus while it was low; a read moves the data pointer on at
+   // the end of the strobe.  Both are passed to the counter clock as a
+   // toggle, so the length of the strobe does not matter.
 
-   reg [7:0] data_ptr = 0;
-   reg [15:0] mm = 0;
+   reg [15:0]  din_l;
+   always @(WR_n or CS_n or D)
+     if (~WR_n & ~CS_n)
+       din_l = D;
 
-   wire [2:0] group;
-   wire [1:0] element;
-   wire       byteptr;
-   assign group = { data_ptr[5], data_ptr[4], data_ptr[3] };
-   assign element = { data_ptr[2], data_ptr[1] };
-   assign byteptr = data_ptr[0];
-		    
-   assign status_out = { 2'b11, out[5], out[4], out[3], out[2], out[1], byteptr };
+   reg [15:0]  wdata;
+   reg 	       wcmd;
+   reg 	       wtog, wtog_s;
+   reg 	       rdat;
+   reg 	       rtog, rtog_s;
 
-   wire [4:0] decode1;
-   wire [2:0] decode2;
-   wire [2:0] bitnum;
-   
-   assign decode1 = { data_in[7], data_in[6], data_in[5], data_in[4], data_in[3] };
-   assign decode2 = { data_in[7], data_in[6], data_in[5] };
-   assign bitnum = { data_in[2], data_in[1], data_in[0] };
+   always @(posedge WR_n)
+     if (~CS_n)
+       begin
+	  wdata <= din_l;
+	  wcmd <= CD_n;
+	  wtog <= ~wtog;
+       end
 
-   reg [7:0]  output_bits;
-   reg [5:0]  armed_bits;
+   always @(posedge RD_n)
+     if (~CS_n)
+       begin
+	  rdat <= ~CD_n;
+	  rtog <= ~rtog;
+       end
 
-   reg [15:0] ctr_mode[5:1];
-   reg [15:0] ctr_load[5:1];
-   reg [15:0] ctr_hold[5:1];
-   reg [15:0] ctr_cntr[5:1];
+   reg [15:0]  rdata;
+   always @(dp or mm or grp or elt or grp_ctr)
+     begin
+	rdata = 16'h0000;
+	if (grp_ctr)
+	  case (elt)
+	    2'd0: rdata = mode[grp];
+	    2'd1: rdata = load[grp];
+	    default: rdata = hold[grp];
+	  endcase
+	else if (grp == 3'd7 && elt == 2'd2)
+	  rdata = mm;
+     end
 
-   reg [2:0]  i;
+   wire [15:0] status = {8'hff, 2'b00, out[5:1], 1'b0};
+   wire        read = ~RD_n & ~CS_n;
+
+   assign D = read ? (CD_n ? status : rdata) : 16'bz;
+
+   // ---- counters ----
+
+   integer     i;
+   reg [3:0]   src;
+   reg [15:0]  mask;
+   reg [15:0]  c;
+   reg [7:0]   cmd;
+   reg [15:0]  m;		// mode of the counter being stepped
+
    initial
      begin
 	for (i = 1; i <= 5; i = i + 1)
 	  begin
-	     ctr_mode[i] = 0;
-ctr_mode[i] = 16'h0b00;
-	     ctr_load[i] = 0;
-	     ctr_hold[i] = 0;
-	     ctr_cntr[i] = 0;
+	     mode[i] = 16'h0b00;
+	     load[i] = 16'h0000;
+	     hold[i] = 16'h0000;
+	     cnt[i] = 16'h0000;
 	  end
-     end
-   
-   always @(posedge clk)
-     if (write) begin
-	if (CD_n)   // command write
-	  begin
-	     $display("am9513: cmd write; %b", data_in[7:0]);
-	     casex (data_in[7:0])
-	       8'he8,
-	       8'he0:
-		 begin
-		    mm[14] <= data_in[3];
-		    $display("am9514: mm12 <- %b", data_in[3]);
-		 end
-	       
-	       8'hee,
-	       8'he6:
-		 begin
-		    mm[12] <= data_in[3];
-		    $display("am9513: mm12 <- %b", data_in[3]);
-		 end
-
-	       8'hef,
-               8'he7:
-		 begin
-		    mm[13] <= data_in[3];
-		    $display("am9513: mm13 <- %b", data_in[3]);
-		 end
-
-	       8'b000xxxx:
-		 begin
-		    data_ptr <= { data_in[2], data_in[1], data_in[0],
-				  data_in[4], data_in[3], 1'b1 };
-		    #1 $display("am9513: data_ptr e%d g%d -> %x",
-				{ data_in[4], data_in[3] },
-				{ data_in[2], data_in[1], data_in[0] },
-				data_ptr);
-		 end
-
-	       8'b001xxxxx,
-               8'b010xxxxx,
-	       8'b011xxxxx:
-		 begin
-		    if (data_in[5])
-		      begin
-			 $display("am9513: set armed bits %b", data_in[4:0]);
-			 armed_bits <= armed_bits | { data_in[4:0], 1'b0 };
-		      end
-
-		    if (data_in[6])
-		      begin
-			 $display("am9513: cntr <- load; bits %b", data_in[4:0]);
-			 if (data_in[0])  ctr_cntr[1] <= ctr_load[1];
-			 if (data_in[1])  ctr_cntr[2] <= ctr_load[2];
-			 if (data_in[2])  ctr_cntr[3] <= ctr_load[3];
-			 if (data_in[3])  ctr_cntr[4] <= ctr_load[4];
-			 if (data_in[4])  ctr_cntr[5] <= ctr_load[5];
-		      end
-		 end
-	       
-	       8'b100xxxxx,
- 	       8'b101xxxxx,
- 	       8'b110xxxxx:
-		 begin
-		    if (~data_in[5])
-		      begin
-			 $display("am9513: reset armed bits %b", data_in[4:0]);
-			 armed_bits <= armed_bits & ~{ data_in[4:0], 1'b0 };
-		      end
-
-		    if (~data_in[6])
-		      begin
-			 $display("am9513: load <- cntr; bits %b", data_in[4:0]);
-			 if (data_in[0]) ctr_load[1] <= ctr_cntr[1];
-			 if (data_in[1]) ctr_load[2] <= ctr_cntr[2];
-			 if (data_in[2]) ctr_load[3] <= ctr_cntr[3];
-			 if (data_in[3]) ctr_load[4] <= ctr_cntr[4];
-			 if (data_in[4]) ctr_load[5] <= ctr_cntr[5];
-		      end
-		 end
-	       
-	       8'b11101xxx:
-		 begin
-		    output_bits[bitnum] <= 1'b1;
-		    $display("am9513: output[%d] <- 1 (reg)", bitnum);
-		 end
-
-	       8'b11100xxx:
-		 begin
-		    output_bits[bitnum] <= 1'b0;
-		    $display("am9513: output[%d] <- 0 (reg)", bitnum);
-		 end
-		    
-	     endcase
-	     
-	     cmd <= D;
-	  end
+	armed = 5'b0;
+	out = 5'b0;
+	mm = 16'h0000;
+	dp = 5'h00;
+	presc = 16'h0000;
+	wtog = 1'b0;
+	wtog_s = 1'b0;
+	rtog = 1'b0;
+	rtog_s = 1'b0;
+	wdata = 16'h0000;
+	wcmd = 1'b0;
+	rdat = 1'b0;
+	din_l = 16'h0000;
      end
 
-   always @(posedge read) $display("am9513: read cd_n %b; dout %x din %x (mm13=%b)", CD_n, bus_out, D, mm[13]);
-   always @(posedge write) $display("am9513: write cd_n %b; dout %x din %x (mm13=%b)", CD_n, bus_out, D, mm[13]);
-				    
-   wire [15:0] ctr_mode_group, ctr_load_group, ctr_hold_group;
-   assign ctr_mode_group = ctr_mode[group];
-   assign ctr_load_group = ctr_load[group];
-   assign ctr_hold_group = ctr_hold[group];
-   
-   always @(posedge clk)
-     if (write) begin
-	if (~CD_n)   // data write
-	  begin
-	     $display("am9513: data write; group %d element %d", group, element);
-	     if (group == 1 || group == 2 || group == 3 || group == 4 || group == 5)
-	       begin
-		  case (element)
-		    2'b00: begin
-		       if (byteptr)
-			 ctr_mode[group] <= { data_in[7:0], ctr_mode_group[7:0] };
-		       else
-			 ctr_mode[group] <= { ctr_mode_group[15:7], data_in[7:0] };
-
-		       $display("am9513: ctr_mode[%d] <- %x", group,
-				byteptr ? { data_in[7:0], ctr_mode_group[7:0] } :
-				{ ctr_mode_group[15:7], data_in[7:0] });
-		    end
-		    
-		    2'b01: begin
-		       if (byteptr)
-			 ctr_load[group] <= { data_in[7:0], ctr_load_group[7:0] };
-		       else
-			 ctr_load[group] <= { ctr_load_group[15:7], data_in[7:0] };
-
-		       $display("am9513: ctr_load[%d] <- %x", group,
-				byteptr ? { data_in[7:0], ctr_load_group[7:0] } :
-				{ ctr_load_group[15:7], data_in[7:0] });
-		    end
-		    
-		    2'b10: begin
-		       if (byteptr)
-			 ctr_hold[group] <= { data_in[7:0], ctr_hold_group[7:0] };
-		       else
-			 ctr_hold[group] <= { ctr_hold_group[15:7], data_in[7:0] };
-		    end
-		  endcase
-
-		  data_ptr <= { group, {element, byteptr} + 3'b1 };
-		  $display("am9513: data_ptr -> %x", { group, {element, byteptr} + 3'b1 });
-	       end
-	  end
-     end
-
-
-   always @(posedge clk)
-     if (read) begin
-	if (~CD_n)   // data read
-	  begin
-	     $display("am9513: data read; group %d element %d", group, element);
-
-	     case (element)
-	       2'b00:
-		 begin
-		    data_out <= ctr_mode[group];
-		    $display("am9513: read mode[%d] -> %x", group, ctr_mode[group]);
-		 end
-	       
-	       2'b01:
-		 begin
-		    data_out <= ctr_load[group];
-		    $display("am9513: read load[%d] -> %x", group, ctr_load[group]);
-		 end
-
-	       2'b10:
-		 begin
-		    data_out <= ctr_hold[group];
-		    $display("am9513: read hold[%d] -> %x", group, ctr_hold[group]);
-		 end
-	     endcase
-	     
-	  end
-     end
-   
-   wire [15:0] ctr_mode1, ctr_mode2, ctr_mode3, ctr_mode4, ctr_mode5;
-   assign ctr_mode1 = ctr_mode[1];
-   assign ctr_mode2 = ctr_mode[2];
-   assign ctr_mode3 = ctr_mode[3];
-   assign ctr_mode4 = ctr_mode[4];
-   assign ctr_mode5 = ctr_mode[5];
+   // the element cycle within a counter group: mode, load, hold, then
+   // the next group
+   task next_dp;
+      begin
+	 if (grp_ctr)
+	   begin
+	      if (elt < 2'd2)
+		dp[4:3] = elt + 2'd1;
+	      else
+		begin
+		   dp[4:3] = 2'd0;
+		   dp[2:0] = (grp == 3'd5) ? 3'd1 : grp + 3'd1;
+		end
+	   end
+      end
+   endtask
 
    always @(posedge clk)
      begin
-	if (armed_bits[1])
+	// count
+	presc = presc + 16'd1;
+	for (i = 1; i <= 5; i = i + 1)
+	  if (armed[i])
+	    begin
+	       m = mode[i];
+	       src = m[11:8];
+	       if (src >= 4'd11)
+		 begin
+		    // F1 to F5: every 1, 16, 256, 4096, 65536 clocks
+		    case (src)
+		      4'd11: mask = 16'h0000;
+		      4'd12: mask = 16'h000f;
+		      4'd13: mask = 16'h00ff;
+		      4'd14: mask = 16'h0fff;
+		      default: mask = 16'hffff;
+		    endcase
+		    if ((presc & mask) == 16'h0000)
+		      begin
+			 c = cnt[i] - 16'd1;
+			 if (c == 16'h0000)
+			   begin
+			      c = load[i];
+			      case (m[2:0])
+				3'd1: out[i] = 1'b1;	// high at terminal count
+				3'd2: out[i] = ~out[i];	// toggled
+				default: ;
+			      endcase
+			      if (~m[5])		// count once
+				armed[i] = 1'b0;
+			   end
+			 cnt[i] = c;
+		      end
+		 end
+	    end
+
+	// a read of the data port has ended
+	if (rtog != rtog_s)
 	  begin
-	     if (ctr_mode1[0])
-	       ctr_cntr[1] <= ctr_cntr[1] + 16'b1;
-	     else
-	       ctr_cntr[1] <= ctr_cntr[1] - 16'b1;
-
-	     if (ctr_cntr[1] == 16'b0)
-	       begin
-		  if (ctr_mode1[6])
-		    ctr_cntr[1] <= ctr_load[1];
-		  
-		  if (~output_bits[1])
-		    $display("am9513: output[1] <- 1 (cntr)");
-
-		  output_bits[1] <= 1'b1;
-	       end
+	     rtog_s = rtog;
+	     if (rdat)
+	       next_dp;
 	  end
 
-	if (armed_bits[2])
+	// a write has ended
+	if (wtog != wtog_s)
 	  begin
-	     if (ctr_mode2[0])
-	       ctr_cntr[2] <= ctr_cntr[2] + 16'b1;
-	     else
-	       ctr_cntr[2] <= ctr_cntr[2] - 16'b1;
-
-	     if (ctr_cntr[2] == 16'b0)
+	     wtog_s = wtog;
+	     if (~wcmd)
 	       begin
-		  if (ctr_mode2[6])
-		    ctr_cntr[2] <= ctr_load[1];
-
-		  if (~output_bits[2])
-		    $display("am9513: output[2] <- 1");
-
-		  output_bits[2] <= 1'b1;
+`ifdef am9513_debug
+		  $display("am9513: data %x -> group %0d element %0d; %0t",
+			   wdata, grp, elt, $time);
+`endif
+		  if (grp_ctr)
+		    case (elt)
+		      2'd0: mode[grp] = wdata;
+		      2'd1: load[grp] = wdata;
+		      default: hold[grp] = wdata;
+		    endcase
+		  else if (grp == 3'd7 && elt == 2'd2)
+		    mm = wdata;
+		  next_dp;
+	       end
+	     else
+	       begin
+		  cmd = wdata[7:0];
+`ifdef am9513_debug
+		  $display("am9513: command %x; %0t", cmd, $time);
+`endif
+		  case (cmd[7:5])
+		    3'd0:			// load data pointer
+		      dp = cmd[4:0];
+		    3'd1:			// arm
+		      armed = armed | cmd[4:0];
+		    3'd2:			// load
+		      for (i = 1; i <= 5; i = i + 1)
+			if (cmd[i-1])
+			  cnt[i] = load[i];
+		    3'd3:			// load and arm
+		      begin
+			 for (i = 1; i <= 5; i = i + 1)
+			   if (cmd[i-1])
+			     cnt[i] = load[i];
+			 armed = armed | cmd[4:0];
+		      end
+		    3'd4:			// disarm and save
+		      begin
+			 armed = armed & ~cmd[4:0];
+			 for (i = 1; i <= 5; i = i + 1)
+			   if (cmd[i-1])
+			     hold[i] = cnt[i];
+		      end
+		    3'd5:			// save
+		      for (i = 1; i <= 5; i = i + 1)
+			if (cmd[i-1])
+			  hold[i] = cnt[i];
+		    3'd6:			// disarm
+		      armed = armed & ~cmd[4:0];
+		    default:
+		      if (cmd[7:4] == 4'he && cmd[2:0] >= 3'd1 &&
+			  cmd[2:0] <= 3'd5)
+			out[cmd[2:0]] = cmd[3];	// set or clear an output
+		      else if (cmd == 8'hff)	// master reset
+			begin
+			   for (i = 1; i <= 5; i = i + 1)
+			     begin
+				mode[i] = 16'h0b00;
+				load[i] = 16'h0000;
+				hold[i] = 16'h0000;
+			     end
+			   armed = 5'b0;
+			   out = 5'b0;
+			   mm = 16'h0000;
+			end
+		  endcase
 	       end
 	  end
-
-	if (armed_bits[3])
-	  begin
-	     if (ctr_mode3[0])
-	       ctr_cntr[3] <= ctr_cntr[3] + 16'b1;
-	     else
-	       ctr_cntr[3] <= ctr_cntr[3] - 16'b1;
-
-	     if (ctr_cntr[3] == 16'b0)
-	       begin
-		  if (ctr_mode3[6])
-		    ctr_cntr[3] <= ctr_load[3];
-
-		  if (~output_bits[3])
-		    $display("am9513: output[3] <- 1");
-
-		  output_bits[3] <= 1'b1;
-	       end
-	  end
-
-	if (armed_bits[4])
-	  begin
-	     if (ctr_mode4[0])
-	       ctr_cntr[4] <= ctr_cntr[4] + 16'b1;
-	     else
-	       ctr_cntr[4] <= ctr_cntr[4] - 16'b1;
-
-	     if (ctr_cntr[4] == 16'b0)
-	       begin
-		  if (ctr_mode4[6])
-		    ctr_cntr[4] <= ctr_load[4];
-
-		  if (~output_bits[4])
-		    $display("am9513: output[4] <- 1");
-
-		  output_bits[4] <= 1'b1;
-	       end
-	  end
-
-	if (armed_bits[5])
-	  begin
-	     if (ctr_mode5[0])
-	       ctr_cntr[5] <= ctr_cntr[5] + 16'b1;
-	     else
-	       ctr_cntr[5] <= ctr_cntr[5] - 16'b1;
-
-	     if (ctr_cntr[5] == 16'b0)
-	       begin
-		  if (ctr_mode5[6])
-		    ctr_cntr[5] <= ctr_load[5];
-		  
-		  if (~output_bits[5])
-		    $display("am9513: output[5] <- 1");
-
-		  output_bits[5] <= 1'b1;
-	       end
-	  end
-	
      end
-   
-endmodule
 
+endmodule

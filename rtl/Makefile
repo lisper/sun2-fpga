@@ -65,3 +65,7 @@ CHIPS = \
 	ttl_am9513.v \
 	ttl_Z8530.v
 
+
+# regression tests for the TTL model (see regress.sh)
+regress:
+	./regress.sh

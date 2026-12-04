@@ -38,11 +38,23 @@
 
 `include "m68010_model.v"
 `include "m68010_cosim.v"
+`ifdef rtl_cpu
+`include "../cpu/m68010_core.v"
+`include "../cpu/m68010.v"
+`endif
 `include "p2_ram.v"
 `include "dpram_128k.v"
 `include "p2_video.v"
+`include "sun2_kbd.v"
 `include "p2_kb.v"
 `include "p2_intf.v"
+
+`ifdef scsi
+`include "sc_core.v"
+`include "sc_disk_sim.v"
+`include "sd_spi.v"
+`include "sd_card_model.v"
+`endif
 
 `include "sun2_ttl.v"
 
@@ -68,9 +80,10 @@ module top(input clk40);
    wire IPL1_n;
    wire IPL0_n;
 
-   wire P_FC2;
-   wire P_FC1;
-   wire P_FC0;
+   // pulled up by S104; the 68010 lets go of them when it grants the bus
+   tri1 P_FC2;
+   tri1 P_FC1;
+   tri1 P_FC0;
    
    tri1 P_A1;
    tri1 P_A2;
@@ -181,10 +194,14 @@ module top(input clk40);
 		 .P_D15(P_D15)
 		   );
 
+`ifdef rtl_cpu
+   m68010 m68010(
+`else
 `ifndef cosim
    m68010_model m68010(
 `else
    m68010_cosim m68010(
+`endif
 `endif
 		 .C100(C100),
 		 .P_VPA_n(P_VPA_n),

@@ -11,7 +11,7 @@
 //
 // Brad Parker brad@heeltoe.com 6/2023
 //
-  
+
    module sun2_ttl(
 		   input  clk40,
 		   output C100,
@@ -19,7 +19,7 @@
 		   output P_BERR_n,
 		   inout  P_DTACK_n,
 		   output P_BR_n,
-		   input  P_BGACK_n,
+		   output P_BGACK_n,
 
 		   inout  P_RESET_n,
 		   inout  P_HALT_n,
@@ -34,10 +34,10 @@
 		   output IPL1_n,
 		   output IPL0_n,
 
-		   input  P_FC2,
+		   inout  P_FC2,
 		   inout  P_FC1,
 		   input  P_FC0,
-   
+
 		   inout  P_A1,
 		   inout  P_A2,
 		   inout  P_A3,
@@ -96,7 +96,7 @@
    assign L = 1'b0;
    assign L0 = 1'b0;
    assign L1 = 1'b0;
-   
+
 //   reg [2:0] p_ipl;
 //   assign IPL2_n = p_ipl[2];
 //   assign IPL1_n = p_ipl[1];
@@ -104,7 +104,7 @@
 
    wire [2:0] p_fc;
    assign p_fc = { IPL2_n, IPL1_n, IPL0_n };
-   
+
    reg POR_n;
    initial
      begin
@@ -114,14 +114,14 @@
 
    // DTACK generator
    wire IOACK_n, IOACK;
-   
+
    assign IOACK = ~IOACK_n | ~DCPACK_n;
 
    wire P2_WAIT_n;
    assign P2_WAIT_n = 1'b1;
 
    wire LTYPE0, LTYPE1;
-   
+
    ttl_74F251 u111(.D0(C_S5),
 		   .D1(C_S5),
 		   .D2(C_S5),
@@ -156,18 +156,29 @@
 		    .GS_n()
 		    );
 
-   wire INT1_n, INT2_n, INT3_n, INT6_n;
+   wire INT1_n, INT2_n, INT3_n, INT4_n, INT6_n;
    wire INITOUT_n;
-   
-   assign INT1_n = ~EN_INT1;
-   assign INT2_n = ~EN_INT2;
-   assign INT3_n = ~EN_INT3;
-   assign INT6_n = INT_SCC_n;
 
-   assign P_HALT_n = XHALT_n | INIT_n;
-   assign P_RESET_n = INIT_n;
+   assign INT1_n = ~EN_INT1;
+   // level 2 is also Multibus INT2\, which the SCSI board uses
+   tri1 P1_INT2_n;
+   assign INT2_n = ~EN_INT2 & P1_INT2_n;
+   assign INT3_n = ~EN_INT3;
+   // level 6: both SCCs (the console one on this board and the keyboard
+   // one on the video board, which arrives over P2).  One assign,
+   // because two on the same net fight whenever they differ.
+   wire kb_irq, video_irq;
+   assign INT6_n = INT_SCC_n & ~kb_irq;
+
+   // level 4: the video board's vertical retrace interrupt
+   assign INT4_n = ~video_irq;
+
+   // U110 (7407, open collector): XHALT\ and INIT\ each pull P.HALT\
+   // low, INIT\ pulls P.RESET\ low.  The pull-ups are in S104.
+   assign P_HALT_n = (XHALT_n & INIT_n) ? 1'bz : 1'b0;
+   assign P_RESET_n = INIT_n ? 1'bz : 1'b0;
    assign INITOUT_n = INIT_n;
-   
+
 
    // -------------------------
 //   wire [15:0] IOD;
@@ -183,7 +194,7 @@ assign AS = ~P_AS_n;
    assign iodata = {IOD15,IOD14,IOD13,IOD12,IOD11,IOD10,IOD9,IOD8,IOD7,IOD6,IOD5,IOD4,IOD3,IOD2,IOD1,IOD0};
 
    assign d_u102 = ~(~RD_IO_n | ~BOOTEN_n);
-   
+
    ttl_74LS245 u102(.A0(P_D0),
 		    .A1(P_D1),
 		    .A2(P_D2),
@@ -202,7 +213,7 @@ assign AS = ~P_AS_n;
 		    .B7(IOD7),
 		    .DR(d_u102),
 		    .CS_n(Q_AS_n));
-      
+
    ttl_74LS245 u103(.A0(P_D8),
 		    .A1(P_D9),
 		    .A2(P_D10),
@@ -221,7 +232,7 @@ assign AS = ~P_AS_n;
 		    .B7(IOD15),
 		    .DR(d_u102),
 		    .CS_n(Q_AS_n));
-      
+
    reg [5:1] LA1_5 = 0;
    always @(posedge AS)
      LA1_5 <= {P_A5, P_A4, P_A3, P_A2, P_A1 };
@@ -231,11 +242,11 @@ assign AS = ~P_AS_n;
 
    wire rw_s7;
    assign rw_s7 = ~(~RW | ~C_S7);
-   
+
    assign IODS_n = ~(~DS_n & ~rw_s7);
    assign IOUDS = ~P_UDS_n & ~rw_s7;
    assign IOLDS = ~P_LDS_n & ~rw_s7;
-   
+
 
    // -------------------
 
@@ -255,13 +266,10 @@ assign AS = ~P_AS_n;
 		    .Q(C100),
 		    .Q_n(C100_n));
 
-   assign #50 as_d = AS;
-   
    ttl_74F74 u201_b(.D(C100_n),
 		    .CLK(C50_n),
 		    .S(C_S3_n),
-//		    .R(AS),
- .R(as_d),
+		    .R(AS),
 		    .Q(C_S3),
 		    .Q_n(C_S3_n));
 
@@ -271,8 +279,8 @@ assign AS = ~P_AS_n;
 		    .R(AS),
 		    .Q(C_S5),
 		    .Q_n(C_S5_n));
-   
-   ttl_74F74 u205_a(.D(C_S6),
+
+   ttl_74F74 u205_a(.D(C_S5),
 		    .CLK(C100_n),
 		    .S(H1),
 		    .R(AS),
@@ -285,7 +293,7 @@ assign AS = ~P_AS_n;
 		    .R(EN_S4),
 		    .Q(C_S4),
 		    .Q_n(C_S4_n));
-   
+
    ttl_74F74 u204_b(.D(C_S4),
 		    .CLK(C100),
 		    .S(H1),
@@ -319,23 +327,25 @@ assign AS = ~P_AS_n;
 
    assign P1_MRWC_n = ~(~P1_MWTC_n | ~P1_MRDC_n);
 
-   wire P1_A18_n, P1_A19_n;
-   assign P1_A18_n = 1;
-   assign P1_A19_n = 1;
-   
+   // Multibus lines are pulled up by the bus terminators
+   tri1 P1_A0_n, P1_BHEN_n, P1_A18_n, P1_A19_n;
+   tri1 P1_A1_n, P1_A2_n, P1_A3_n, P1_A4_n, P1_A5_n, P1_A6_n, P1_A7_n;
+   tri1 P1_A8_n, P1_A9_n, P1_A10_n, P1_A11_n, P1_A12_n, P1_A13_n;
+   tri1 P1_A14_n, P1_A15_n, P1_A16_n, P1_A17_n;
+
    pal20L10_u212 u212(.I0(P1_A18_n),
 		      .I1(P1_A19_n),
-		      .I2(P1_AC_n),
-		      .I3(P1_NHEN_n),
+		      .I2(P1_A0_n),
+		      .I3(P1_BHEN_n),
 		      .I4(P1_MRDC_n),
 		      .I5(P1_MRWC_n),
 		      .I6(PROTERR_n),
 		      .I7(EN_DVMA),
 		      .I8(C_S7),
 		      .I9(PARERR),
-		      .I10(MROC_n),
+		      .I10(MRDC_n),
 		      .I11(IORC_n),
-		      .O0(P1IOP_n),
+		      .O0(P1TOP_n),
 		      .O1(DATAEN_n),
 		      .O2(XREQ_n),
 		      .O3(XEN_n),
@@ -365,10 +375,11 @@ assign AS = ~P_AS_n;
 		   .CLK(C100),
 		   .OE(1'b0));
 
-//temp - disable refresh
-wire REN_n = 1'b1;
-wire XEN_n = 1'b1;
-   
+   wire REN_n, XEN_n;
+
+   // the 68010's BGACK\ pin is the P.BACK\ net
+   assign P_BGACK_n = P_BACK_n;
+
    // DVMA Controller
    pal16R4_u213 u213(.D0(SYSB),
 		     .D1(BEN_n),
@@ -380,9 +391,8 @@ wire XEN_n = 1'b1;
 		     .D7(SDS_n),
 		     .O0(P_AS_n),
 		     .O1(P_FC1),
-//temp
-//		     .Q0(XEN_n),
-//		     .Q1(REN_n),
+		     .Q0(XEN_n),
+		     .Q1(REN_n),
 		     .Q2(XHALT_n),
 		     .Q3(XBERR_n),
 		     .O2(P_BR_n),
@@ -430,7 +440,7 @@ wire XEN_n = 1'b1;
    // Refresh counter
    ttl_74S491 u210(.D0(L),
 		   .D1(L),
-		   .D2(L),		   
+		   .D2(L),
 		   .D8(L),
 		   .D9(L),
 		   .LD_n(H),
@@ -450,8 +460,7 @@ wire XEN_n = 1'b1;
 		   .Q9_n(P_A10),
 		   .CLK(REN_n),
 		   .OE(REN_n));
-		   
-		   
+
    // -------------------
 
    // Context Register
@@ -610,11 +619,11 @@ wire XEN_n = 1'b1;
 		      MA22, MA21, MA20, MA19,
 		      MA18, MA17, MA16, MA15,
 		      MA14, MA13, MA12, MA11 };
-   
+
 `ifdef DEBUG_S6
    always @(posedge C_S6) $display("s6: pm_addr %x pm_data %x", pm_addr, pm_data);
 `endif
-   
+
    ttl_2168_sram u307(
 		      .A0(P_A11),
 		      .A1(P_A12),
@@ -672,7 +681,7 @@ wire XEN_n = 1'b1;
 		      .A9(IA20),
 		      .A10(IA21),
 		      .A11(IA22),
-		      .WE_n(WR_PMAP1U_n),
+		      .WE_n(WR_PMAP1L_n),
 		      .CE_n(1'b0),
 		      .D0(MA18),
 		      .D1(MA17),
@@ -694,7 +703,7 @@ wire XEN_n = 1'b1;
 		      .A9(IA20),
 		      .A10(IA21),
 		      .A11(IA22),
-		      .WE_n(WR_PMAP1U_n),
+		      .WE_n(WR_PMAP1L_n),
 		      .CE_n(1'b0),
 		      .D0(MA14),
 		      .D1(MA13),
@@ -718,8 +727,8 @@ wire XEN_n = 1'b1;
 		    .Q(LTYPE1),
 		    .Q_n());
 
-   pal16R4_u316 u316(.D0(TYPE0),
-		     .D1(TYPE1),
+   pal16R4_u316 u316(.D0(TYPE1),
+		     .D1(TYPE0),
 		     .D2(MOD),
 		     .D3(ERR_n),
 		     .D4(P_RW_n),
@@ -727,7 +736,7 @@ wire XEN_n = 1'b1;
 		     .D6(P_FC1),
 		     .D7(BOOTEN_n),
 		     .O0(DIS_n),
-		     .O1(ACC),		
+		     .O1(ACC),
 		     .Q0(TYPE1),
 		     .Q1(TYPE0),
 		     .Q2(MOD),
@@ -738,14 +747,11 @@ wire XEN_n = 1'b1;
 		     .OE_n(C_S6_n));
 
    wire WR_PMAP0X_n;
-//   assign WR_PMAP0X_n = ~(~C_S6_n | ~WR_PMAP0L_n);
-//assign WR_PMAP0X_n = ~C_S6_n & ~WR_PMAP0L_n;
-//assign WR_PMAP0X_n = /*C_S6_n &*/ WR_PMAP0L_n;
-//assign WR_PMAP0X_n = ~(~C_S6_n | WR_PMAP0L_n);
+   // U313 (74F08): the type and statistics nibble of the page map is
+   // written by a page map write and also in C.S6 of every mapped
+   // cycle, when U316 puts the updated accessed and modified bits back
+   assign WR_PMAP0X_n = C_S6_n & WR_PMAP0L_n;
 
-//   assign WR_PMAP0X_n = ~(~C_S6_n & ~WR_PMAP0L_n);
-   assign WR_PMAP0X_n = WR_PMAP0L_n;
-		   
    // Protection decoder
    ttl_am2949 u314(.A0(IA16),
 		   .A1(IA17),
@@ -816,7 +822,7 @@ wire XEN_n = 1'b1;
 		   .B7(P_D7),
 		   .T_n(RD_PMAP0L_n),
 		   .R_n(WR_PMAP0L_n));
-		   
+
    ttl_am2949 u318(.A0(TYPE2),
 		   .A1(PROT0),
 		   .A2(PROT1),
@@ -835,7 +841,7 @@ wire XEN_n = 1'b1;
 		   .B7(P_D15),
 		   .T_n(RD_PMAP0U_n),
 		   .R_n(WR_PMAP0U_n));
-		   
+
    ttl_am2949 u319(.A0(MA11),
 		   .A1(MA12),
 		   .A2(MA13),
@@ -854,7 +860,7 @@ wire XEN_n = 1'b1;
 		   .B7(P_D7),
 		   .T_n(RD_PMAP1L_n),
 		   .R_n(WR_PMAP1L_n));
-		   
+
    ttl_am2949 u320(.A0(MA19),
 		   .A1(MA20),
 		   .A2(MA21),
@@ -925,7 +931,7 @@ wire XEN_n = 1'b1;
 					  p_addr, p_databus, sm_addr, pm_addr, map_addr, ia_addr);
    always @(negedge WR_PMAP0X_n ) $display("WR_PMAP0X_n assert; addr %x data %x; sm_addr %x, pm_addr %x, map_addr %x, ia_addr %x",
 					  p_addr, p_databus, sm_addr, pm_addr, map_addr, ia_addr);
-					   
+
    always @(negedge WR_PMAP1L_n) $display("WR_PMAP1L_n assert; addr %x data %x; sm_addr %x, pm_addr %x, map_addr %x, ia_addr %x",
 					  p_addr, p_databus, sm_addr, pm_addr, map_addr, ia_addr);
 `endif
@@ -934,13 +940,13 @@ wire XEN_n = 1'b1;
    always @(negedge RD_PMAP0L_n) $display("RD_PMAP0L_n assert; addr %x data %x", p_addr, p_databus);
    always @(negedge RD_PMAP1L_n) $display("RD_PMAP1L_n assert; addr %x data %x", p_addr, p_databus);
 `endif
-   
+
 `ifdef DEBUG_SMAP_WR
    always @(negedge WR_SMAP_n) $display("WR_SMAP_n assert");
    always @(negedge WR_CXL_n) $display("WR_CXL_n assert");
    always @(negedge WR_CXU_n) $display("WR_CXU_n assert");
 `endif
-   
+
    ttl_74F138 u324(.A0(P_A1),
 		   .A1(P_A2),
 		   .A2(RW),
@@ -967,7 +973,7 @@ wire XEN_n = 1'b1;
    always @(negedge RD_RAM_n) $display("RD_RAM_n assert; addr %x data %x", p_addr, p_databus);
    always @(negedge WR_RAM_n) $display("WR_RAM_n assert; addr %x data %x", p_addr, p_databus);
 `endif
- 
+
    // Strobe Decoders
    ttl_74F138 U400(.A0(LTYPE0),
 		   .A1(LTYPE1),
@@ -990,7 +996,7 @@ wire XEN_n = 1'b1;
        $display("s6: type %b%b ltype %b%b rw %b",
 		TYPE1, TYPE0, LTYPE1, LTYPE0, RW);
 `endif
-		
+
    ttl_74F138 u401(.A0(MA11),
 		   .A1(MA12),
 		   .A2(MA13),
@@ -1012,7 +1018,7 @@ wire XEN_n = 1'b1;
    always @(negedge RD_SCC_n) $display("RD_SCC_n asserts; %t", $time);
    always @(negedge RD_TIMER_n) $display("RD_TIMER_n asserts; addr %x data %x; pm_addr %x, map_addr %x",
 					 p_addr, p_databus, pm_addr, map_addr);
-`endif   
+`endif
 
    ttl_74F138 u402(.A0(MA11),
 		   .A1(MA12),
@@ -1034,7 +1040,7 @@ wire XEN_n = 1'b1;
    always @(negedge WR_SCC_n) $display("WR_SCC_n asserts");
    always @(negedge WR_TIMER_n) $display("WR_TIMER_n asserts; addr %x data %x", p_addr, p_databus);
 `endif
-   
+
    // ID PRom
    ttl_74S288_idprom u411(.A0(P_A11),
 			  .A1(P_A12),
@@ -1128,7 +1134,7 @@ wire XEN_n = 1'b1;
 		  .WR_n(WR_RTC_n),
 		  .PD_n(POR_n));
 `endif
-   
+
    // Bus error reg
    ttl_74LS534 u412(.D1(PARERRL_n),
 		   .D2(TIMEOUT_n),
@@ -1198,7 +1204,7 @@ wire XEN_n = 1'b1;
 		     .D6(C_S7),
 		     .D7(C_S5),
 		     .Q0(),
-		     .Q1(),		
+		     .Q1(),
 		     .Q2(),
 		     .Q3(),
 		     .Q4(),
@@ -1207,7 +1213,7 @@ wire XEN_n = 1'b1;
 		     .O2(RD_RTC_n),
 		     .CLK(C100_n),
 		     .OE_n(1'b0));
-		 
+
    // -------------------
 
    // Parity logic
@@ -1237,7 +1243,7 @@ wire XEN_n = 1'b1;
    wire [15:0] p2_di;
    assign p2_di = { P2_DI15, P2_DI14, P2_DI13, P2_DI12, P2_DI11, P2_DI10, P2_DI9, P2_DI8,
 		    P2_DI7, P2_DI6, P2_DI5, P2_DI4, P2_DI3, P2_DI2, P2_DI1, P2_DI0 };
-   
+
    ttl_74LS244 u500(.A11(P_A1),
 		   .A12(P_A2),
 		   .A13(P_A3),
@@ -1321,7 +1327,7 @@ wire XEN_n = 1'b1;
 		   .A21(MA21),
 		   .A22(MA22),
 		   .A23(C_S4_n),
-		   .A24(BEN_n),
+		   .A24(REN_n),
 		   .Y11(P2_A09),
 		   .Y12(P2_A18),
 		   .Y13(P2_A19),
@@ -1396,7 +1402,7 @@ wire XEN_n = 1'b1;
    // -------------------
 
    wire MDS_n;
-   
+
 `ifdef xx
    ttl_9518 u801(.MP0(IOD8),
 		 .MP1(IOD9),
@@ -1452,8 +1458,7 @@ wire XEN_n = 1'b1;
 		   .RD_n(RD_TIMER_n),
 		   .WR_n(WR_TIMER_n),
 		   .X1(),
-//		   .X2(C200),
-.X2(C100_n),
+		   .X2(C200),
 		   .FOUT(fout),
 		   .SRC1(1'b0),
 		   .SRC2(1'b0),
@@ -1467,10 +1472,10 @@ wire XEN_n = 1'b1;
 		   .GAT4(1'b0),
 		   .GAT5(1'b0),
 		   .OUT1(int7),
-		   .OUT2(int6a),
-		   .OUT3(int6b),
-		   .OUT4(int6c),
-		   .OUT5(int5));
+		   .OUT2(int5a),
+		   .OUT3(int5b),
+		   .OUT4(int5c),
+		   .OUT5(int5d));
 
 `ifdef DEBUG_IO
    always @(negedge RD_TIMER_n)
@@ -1486,9 +1491,18 @@ wire XEN_n = 1'b1;
        #1 $display("timer write d %x; %t", iodata, $time);
 `endif   
    
+   // U613 (74LS05, open collector): timer 1 is the level 7 interrupt,
+   // timers 2 to 5 share level 5
+   wire int5a, int5b, int5c, int5d;
    assign INT7_n = ~int7;
-   assign INT6_n = ~(int6a | int6b | int6c);
-   assign INT5_n = ~int5;
+   assign INT5_n = ~(int5a | int5b | int5c | int5d);
+
+   // Serial port A receive data.  Nothing on the board model drives it
+   // (the line receivers are not modelled); it idles at mark.  Left as
+   // a plain undriven wire it is z, which Verilator reads as 0 -- a
+   // permanent break, and an endless stream of receive interrupts once
+   // SunOS opens the console.  A test bench can drive it to type.
+   tri1 RXDA;
 
    ttl_Z8530 u806(.D({IOD15,IOD14,IOD13,IOD12,IOD11,IOD10,IOD9,IOD8}),
 		  .WRFQA_n(),
@@ -1502,8 +1516,7 @@ wire XEN_n = 1'b1;
 		  .CE_n(1'b0),
 		  .RD_n(RD_SCC_n),
 		  .WR_n(WR_SCC_n),
-//		  .PCLK(C200),
-.PCLK(C100_n),
+		  .PCLK(C200),
 		  .TXCA_n(TXCA_n),
 		  .RXCA_n(RXCA_n),
 		  .TXDA(TXDA),
@@ -1539,7 +1552,7 @@ wire XEN_n = 1'b1;
 		     .Q5_n(),
 		     .Q6_n(XMDS_n),
 		     .Q7_n(MAS_n),
-		     .CLK(C100),
+		     .CLK(C100_n),
 		     .OE_n(1'b0));
 
    assign MDS_n = XMDS_n;
@@ -1555,14 +1568,14 @@ wire XEN_n = 1'b1;
 		    .D6(P_A5),
 		    .D7(P_A6),
 		    .D8(P_A7),
-		    .Q1(P1_A0),
-		    .Q2(P1_A1),
-		    .Q3(P1_A2),
-		    .Q4(P1_A3),
-		    .Q5(P1_A4),
-		    .Q6(P1_A5),
-		    .Q7(P1_A6),
-		    .Q8(P1_A7),
+		    .Q1(P1_A0_n),
+		    .Q2(P1_A1_n),
+		    .Q3(P1_A2_n),
+		    .Q4(P1_A3_n),
+		    .Q5(P1_A4_n),
+		    .Q6(P1_A5_n),
+		    .Q7(P1_A6_n),
+		    .Q8(P1_A7_n),
 		    .EN(en),
 		    .OE_n(AEN_n));
    
@@ -1606,11 +1619,33 @@ wire XEN_n = 1'b1;
 		    .EN(en),
 		    .OE_n(AEN_n));
 
+   // Address in: during a DVMA cycle (XEN\) the Multibus address is
+   // put on the P bus.  U706 also makes P.FC2 high, so that with U213
+   // holding P.FC1 low the cycle is a supervisor data access.
+   ttl_74LS633 u706(.D1(L),
+		    .D2(P1_A1_n),
+		    .D3(P1_A2_n),
+		    .D4(P1_A3_n),
+		    .D5(P1_A4_n),
+		    .D6(P1_A5_n),
+		    .D7(P1_A6_n),
+		    .D8(P1_A7_n),
+		    .Q1(P_FC2),
+		    .Q2(P_A1),
+		    .Q3(P_A2),
+		    .Q4(P_A3),
+		    .Q5(P_A4),
+		    .Q6(P_A5),
+		    .Q7(P_A6),
+		    .Q8(P_A7),
+		    .EN(XEN_n),
+		    .OE_n(XEN_n));
+
    ttl_74LS633 u707(.D1(P1_A8_n),
 		    .D2(P1_A9_n),
 		    .D3(P1_A10_n),
 		    .D4(P1_A11_n),
-		    .D5(P1_A12_N),
+		    .D5(P1_A12_n),
 		    .D6(P1_A13_n),
 		    .D7(P1_A14_n),
 		    .D8(P1_A15_n),
@@ -1636,7 +1671,7 @@ wire XEN_n = 1'b1;
 		    .Q1(P_A16),
 		    .Q2(P_A17),
 		    .Q3(P_A18),
-		    .Q4(P_A191),
+		    .Q4(P_A19),
 		    .Q5(P_A20),
 		    .Q6(P_A21),
 		    .Q7(P_A22),
@@ -1644,8 +1679,13 @@ wire XEN_n = 1'b1;
 		    .EN(XEN_n),
 		    .OE_n(XEN_n));
 
-`ifdef xx
-    // Data buffers
+    // Multibus data, active low and pulled up by the terminators
+    tri1 P1_D15, P1_D14, P1_D13, P1_D12, P1_D11, P1_D10, P1_D9, P1_D8;
+    tri1 P1_D7, P1_D6, P1_D5, P1_D4, P1_D3, P1_D2, P1_D1, P1_D0;
+
+    // Data buffers.  U712 and U713 carry a word straight through; U714
+    // puts the upper byte of the P bus on the lower byte of the Multibus
+    // for byte accesses to odd Multibus addresses.
     ttl_74LS640 u712(
 		     .A0(P_D0),
 		     .A1(P_D1),
@@ -1703,26 +1743,31 @@ wire XEN_n = 1'b1;
 		     .B7(P1_D7),
 		     .DR(P1TOP_n),
 		     .CS_n(CE_BYTE_n));
-`endif //  `ifdef xx
    
    assign en = C_S3 & C_S6_n;
 
+   // U717 drives C100 onto P1.BCLK\ (jumper J701 1-2); U11x inverts it
+   // again to make BCLK
    wire P1_BCLK_n;
-   assign P1_BCLK_n = C100_n;
+   assign P1_BCLK_n = C100;
    
    assign BCLK = ~P1_BCLK_n;
 
    ttl_74F74 u105_b(.D(SYSB),
 		    .CLK(BCLK),
-		    .S(),
-		    .R(),
+		    .S(H1),
+		    .R(H0),
 		    .Q(d2),
 		    .Q_n());
    
    assign SYSB = TYPE1 & C_S4;
 
    wire P1_BPRN_n, P1_INIT_n;
-   assign P1_BPRN_n = 1'b1;
+   // open Multibus lines, pulled up by the terminators
+   tri1 P1_BUSY_n, P1_CBRQ_n;
+   // jumper J700 5-6: this board is in the first slot and always has
+   // priority
+   assign P1_BPRN_n = 1'b0;
    assign P1_INIT_n = 1'b1;
    
    pal16R4_u718 u718(.D0(P1_BPRN_n),
@@ -1765,7 +1810,7 @@ wire XEN_n = 1'b1;
 
    tri1 y24;
 
-   tri1 P1_XACK_n, P1_WRDC_n, P1_IORC_n, P1_MWTC_n, P1_IOWC_n;
+   tri1 P1_XACK_n, P1_IORC_n, P1_MWTC_n, P1_IOWC_n;
    
    ttl_74LS244 u717(.A11(MRDC_n),
 		   .A12(IORC_n),
@@ -1775,7 +1820,7 @@ wire XEN_n = 1'b1;
 		   .A22(C100),
 		   .A23(C100),
 		   .A24(P1_XACK_n),
-		   .Y11(P1_WRDC_n),
+		   .Y11(P1_MRDC_n),
 		   .Y12(P1_IORC_n),
 		   .Y13(P1_MWTC_n),
 		   .Y14(P1_IOWC_n),
@@ -1848,6 +1893,15 @@ wire XEN_n = 1'b1;
 		  .go_n(go_n),
 		  .wait_n(P2_WAIT_n),
 		  .datai(p2_di),
-		  .datao(p2_do));
-		       
+		  .datao(p2_do),
+		  .pixclk(1'b0),		// no scan-out in this simulation
+		  .hsync(), .vsync(), .blank(), .video(),
+		  .video_irq(video_irq),
+		  .kb_irq(kb_irq));
+
+`ifdef scsi
+   // a SCSI board in the next Multibus slot
+ `include "mb_sc_slot.v"
+`endif
+
 endmodule

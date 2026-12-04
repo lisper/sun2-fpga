@@ -18,17 +18,13 @@ module ttl_74F251(
    wire mux;
    wire [2:0] sel;
    
-   assign sel = {A, B, C};
+   // A is the least significant select input, C the most
+   assign sel = {C, B, A};
 
-   assign mux =
-	       sel == 0 ? D0 :
-	       sel == 1 ? D1 :
-	       sel == 2 ? D2 :
-	       sel == 3 ? D3 :
-	       sel == 4 ? D4 :
-	       sel == 5 ? D5 :
-	       sel == 6 ? D6 :
-	       D7;
+   // written as a tree so that an unknown select input does not matter
+   // when the inputs it would choose between are the same
+   assign mux = C ? (B ? (A ? D7 : D6) : (A ? D5 : D4)) :
+		    (B ? (A ? D3 : D2) : (A ? D1 : D0));
 
 `ifdef xx
    always @(sel or D0 or D1 or D2 or D3 or D4 or D5 or D6 or D7 or mux or A or B or C)

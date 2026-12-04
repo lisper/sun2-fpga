@@ -26,16 +26,18 @@ module pal20L10_u212(input I0,
 		      output O8,
 		      output O9);
 
-   wire ce_word, ce_byte, pltop, p_wr, p_lds, p_uds, p1_xack, xeq;
+   wire ce_word, ce_byte, pltop, p1_xack, xreq;
    wire p1_a18, p1_a19, p1_a0, p1_bhen,  p1_mrdc,  p1_mrwc;
    wire proterr, en_dvma, c_s7, parerr, mrdc;
-   wire aen, iorc, xreq, xen;
+   wire aen, iorc, xen;
+   wire p_wr, p_lds, p_uds;		// as seen on the pins
+   wire p_wr_eq, p_lds_eq, p_uds_eq;	// what the PAL wants to drive
 
    // /p1.a18 /p1.a19 /p1.a0 /p1.bhen /p1.mrdc /p1.mrwc
    // /proterr en.dvma c.s7 parerr /mrdc gnd
-   assign p1_a18 = I0;
-   assign p1_a19 = I1;
-   assign p1_a0 = I2;
+   assign p1_a18 = ~I0;
+   assign p1_a19 = ~I1;
+   assign p1_a0 = ~I2;
    assign p1_bhen = ~I3;
    assign p1_mrdc = ~I4;
    assign p1_mrwc = ~I5;
@@ -52,48 +54,47 @@ module pal20L10_u212(input I0,
    assign aen = ~O1;
    assign O2 = ~xreq;
    assign xen = ~O3;
-   assign O4 = xen ? ~p_wr : 1'bz;
-   assign O5 = xen ? ~p_lds : 1'bz;
-   assign O6 = xen ? ~p_uds : 1'bz;
+   assign O4 = xen ? ~p_wr_eq : 1'bz;
+   assign O5 = xen ? ~p_lds_eq : 1'bz;
+   assign O6 = xen ? ~p_uds_eq : 1'bz;
    assign O7 = xen ? ~p1_xack : 1'bz;
    assign O8 = ~ce_byte;
    assign O9 = ~ce_word;
 
-   assign ce_word = aen * p_lds +                 // CPU CYCLE R/W LOW BYTE/WORD
-		    aen * p_wr +                  // CPU WRITE
-		    xen * p_lds;                  // DVMA CYCLE (R/W LOW BYTE/WORD)
+   // A 20L10 feeds every output back from its pin, so when the PAL is
+   // not driving the strobes (no DVMA cycle) the equations see what the
+   // 68010 is driving.
+   assign p_wr = ~O4;
+   assign p_lds = ~O5;
+   assign p_uds = ~O6;
 
-   assign ce_byte = aen * ~p_lds * p_uds * ~p_wr + // CPU CYCLE (READ UPPER BYTE)
-		    xen * ~p_lds * p_uds;          // DVMA CYCLE (R/W UPPER BYTE)
+   assign ce_word = aen & p_lds |                 // CPU CYCLE R/W LOW BYTE/WORD
+		    aen & p_wr |                  // CPU WRITE
+		    xen & p_lds;                  // DVMA CYCLE (R/W LOW BYTE/WORD)
 
-   assign pltop   = ~xen * mrdc +                  // NON_DVMA MRDC CYCLE
-		    ~xen * iorc +                  // NON_DVMA IODC CYCLE
-		    xen * p_wr;                    // DVMA WRITE CYCLE CONDITION
+   assign ce_byte = aen & ~p_lds & p_uds & ~p_wr | // CPU CYCLE (READ UPPER BYTE)
+		    xen & ~p_lds & p_uds;          // DVMA CYCLE (R/W UPPER BYTE)
 
-   // ASSERTED ON DVMA CYCLES ONLY
-   assign p_wr = p1_mrwc * ~p1_mrdc * ~c_s7 +  // SET
-		 p_wr * ~p1_mrdc;              // HOLD
-
-   // ASSERTED ON DVMA CYCLES ONLY
-   assign p_lds = ~p1_a0 * xreq * xen +        // EVEN BYTE
-		  p1_bhen * xreq * xen +       // WORD
-		  p_lds * p1_mrwc;             // HOLD
+   assign pltop   = ~xen & mrdc |                  // NON_DVMA MRDC CYCLE
+		    ~xen & iorc |                  // NON_DVMA IODC CYCLE
+		    xen & p_wr;                    // DVMA WRITE CYCLE CONDITION
 
    // ASSERTED ON DVMA CYCLES ONLY
-   assign p_uds = p1_a0 * xreq * xen +         // ODD BYTE
-		  p1_bhen * xreq * xen +       // WORD
-		  p_uds * p1_mrwc;             // HOLD
+   assign p_wr_eq = p1_mrwc & ~p1_mrdc & ~c_s7 |  // SET
+		    p_wr & ~p1_mrdc;              // HOLD
 
-   // ASSERTED ON DVMA CYCLES ONLY
-   assign p1_xack = c_s7 * p1_mrdc * ~proterr * ~parerr + // DVMA READ CYCLE
-		    c_s7 * p1_mrwc * ~p1_mrdc * ~proterr; // DVMA WRITE CYCLE
+   assign p_lds_eq = ~p1_a0 & xreq & xen |        // EVEN BYTE
+		     p1_bhen & xreq & xen |       // WORD
+		     p_lds & p1_mrwc;             // HOLD
 
-   wire xreq_f;
-   
-   assign xreq = en_dvma * ~p1_a19 * ~p1_a18 * p1_mrwc * ~aen * ~xen +  // SET
-		 xreq_f * p1_mrwc;                                      // HOLD
+   assign p_uds_eq = p1_a0 & xreq & xen |         // ODD BYTE
+		     p1_bhen & xreq & xen |       // WORD
+		     p_uds & p1_mrwc;             // HOLD
 
-   assign xreq_f = $time == 0 ? 0 : xreq;
-   
+   assign p1_xack = c_s7 & p1_mrdc & ~proterr & ~parerr | // DVMA READ CYCLE
+		    c_s7 & p1_mrwc & ~p1_mrdc & ~proterr; // DVMA WRITE CYCLE
+
+   assign xreq = en_dvma & ~p1_a19 & ~p1_a18 & p1_mrwc & ~aen & ~xen |  // SET
+		 xreq & p1_mrwc;                                        // HOLD
+
 endmodule
-

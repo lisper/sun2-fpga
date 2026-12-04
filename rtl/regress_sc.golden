@@ -1,0 +1,3 @@
+PASS: sc with file disk, 22 checks
+PASS: sc with sdhc disk, 22 checks
+PASS: sc with sd disk, 22 checks

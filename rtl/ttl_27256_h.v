@@ -37,7 +37,11 @@ module ttl_27256_h(input A0,
 	 begin
 	    case (addr)
 //`include "bootprom_h.v"
+`ifdef PROM_H
+`include `PROM_H
+`else
 `include "bootprom_patched_h.v"
+`endif
 	       default: out = 8'h00;
 	    endcase
 	    //if (tb.cpu_trace) $display("bootrom_h: %x -> %x", addr, out);

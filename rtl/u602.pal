@@ -73,7 +73,7 @@ c l h   h h x   l l      h h h   h h h  ;STATE idle
 ;
 ;       MDS- Write Cycle
 ;
-c l h   x x x   h h      h h h   h h h  ;STATE idle (reset)
+c l l   x x x   h h      h h h   h h h  ;STATE idle (reset)
 c l h   h l l   l l      h h l   h l h  ;STATE strobemds
 c l h   x x x   l h      h h l   h l h  ; state here for 1 more clock
 c l h   x x x   h l      h l h   h l l  ;STATE mds_dtack

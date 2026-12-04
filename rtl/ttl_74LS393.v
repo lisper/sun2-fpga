@@ -14,7 +14,8 @@ module ttl_74LS393(input A,
 
    reg [3:0] c1 = 0, c2 = 0;
 
-   always @(posedge A or posedge CA)
+   // counts on the high to low transition of the clock
+   always @(negedge A or posedge CA)
      if (CA)
        c1 <= 4'b0000;
      else
@@ -25,7 +26,7 @@ module ttl_74LS393(input A,
    assign A2 = c1[2];
    assign A3 = c1[3];
    
-   always @(posedge B or posedge CB)
+   always @(negedge B or posedge CB)
      if (CB)
        c2 <= 4'b0000;
      else

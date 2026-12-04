@@ -1,0 +1,4 @@
+obj_dir/
+sunos32/
+*.img
+obj_fuzz/

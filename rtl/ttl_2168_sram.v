@@ -40,7 +40,9 @@ module ttl_2168_sram(
    assign addr = { A11, A10, A9, A8, A7, A6, A5, A4, A3, A2, A1, A0 };
    assign data = ram[addr];
 
-   always @(addr or WE_n or CE_n)
+   // the cell follows the data pins for as long as WE is low, so what
+   // stays is the data at the end of the write pulse, as in the real part
+   always @(addr or WE_n or CE_n or D0 or D1 or D2 or D3)
      begin
 	if (~WE_n) begin
 

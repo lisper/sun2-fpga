@@ -9,7 +9,15 @@ module p2_intf(input clk,
 	       input 	    go_n, 
 	       inout 	    wait_n,
 	       input [15:0] datai,
-	       inout [15:0] datao);
+	       inout [15:0] datao,
+	       // video; leave pixclk unconnected to have no scan-out
+	       input 	    pixclk,
+	       output 	    hsync,
+	       output 	    vsync,
+	       output 	    blank,
+	       output 	    video,
+	       output 	    video_irq,
+	       output 	    kb_irq);
 
 // 23 bits
 // 000000 memory 1-4Mbytes
@@ -20,16 +28,24 @@ module p2_intf(input clk,
    wire [3:0] decode;
    assign decode = 
 		   addr[22:16] == 7'h00   ? 4'b0001 :
-		   addr[22:16] == 7'h70   ? 4'b0010 :
+		   addr[22:17] == 6'h38   ? 4'b0010 :	// 128K: 700000-71ffff
 		   addr[22:12] == 12'h780 ? 4'b0100 :
 		   addr[22:12] == 12'h781 ? 4'b1000 :
                                             4'b0000;
    
    wire ram_io, fb_io, kb_io, vdc_io;
    assign ram_io = decode[0];
+`ifdef novideo
+   // no video board in the card cage: the PROM then uses the serial
+   // console (regress.sh runs this way)
+   assign fb_io = 1'b0;
+   assign kb_io = 1'b0;
+   assign vdc_io = 1'b0;
+`else
    assign fb_io = decode[1];
    assign kb_io = decode[2];
    assign vdc_io = decode[3] & addr[11];
+`endif
 
    always @(posedge clk)
      begin
@@ -70,7 +86,13 @@ module p2_intf(input clk,
 		   .go_n(go_n),
 		   .wait_n(wait_n),
 		   .datai(datai),
-		   .datao(datao));
+		   .datao(datao),
+		   .pixclk(pixclk),
+		   .hsync(hsync),
+		   .vsync(vsync),
+		   .blank(blank),
+		   .video(video),
+		   .irq(video_irq));
    
    p2_kb ukb(.clk(clk),
 	    .addr(addr),
@@ -81,7 +103,8 @@ module p2_intf(input clk,
 	    .go_n(go_n),
 	    .wait_n(wait_n),
 	    .datai(datai),
-	    .datao(datao));
+	    .datao(datao),
+	    .irq(kb_irq));
    
 endmodule
 

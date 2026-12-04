@@ -49,7 +49,7 @@ IF (VCC) WRRTC = /MA14 * MA13 * MA12 * MA11 * WRIO *      ;58167 write strobe
 FUNCTION TABLE
 
 /CLK100 /RDIO /WRIO MA14 MA13 MA12 MA11 CS7 CS5
-/IOACK /RDRTC /WRRTC IQ0 IQ1 IQ2 IQ3
+/IOACK /RDRTC /WRRTC IQ3 IQ2 IQ1 IQ0
 
 ;/  / /                   / / /
 ;C  R W  M M M M  C C     I R W  I I I I
@@ -62,12 +62,14 @@ c  x x  x x x x  l l      h h h  l l l l    ; idle state
 c  h h  l l h h  l h      h h h  l l l h    ;setup parallel port rd or wr ioack
 c  l h  l l h h  l h      l h h  l l h l    ;read port
 c  l h  l l h h  l l      h h h  l l l l    ;end read port
-c  h h  l l h h  l h      l h h  l l l h    ;write port
+c  h l  l l h h  l h      l h h  l l l h    ;write port
 c  h h  l l h h  l l      h h h  l l l l    ;end write port
 c  h h  l x l x  l h      h h h  l l l h    ;setup prom acc timer ioack
 c  l h  l x l x  l h      l h h  l l h l    ;read prom scc timer
-c  h l  l x h x  l h      l h h  l l h l    ;write prom scc timer
+c  h l  l x l x  l h      l h h  l l h l    ;write prom scc timer
 c  x x  x x x x  l l      h h h  l l l l    ; idle state
+c  h h  l h h h  l l      h h h  l l l l    ;setup for 58167 operation
+c  l h  l h h h  l h      h h h  l l l h    ;read wait 1
 c  l h  l h h h  h h      h l h  l l h l    ;wait 2
 c  l h  l h h h  h h      h l h  l l h h    ;3
 c  l h  l h h h  h h      h l h  l h l l    ;4
@@ -88,7 +90,7 @@ c  h h  h h h h  h h      h h h  l l l h    ;
 c  h h  h h h h  l l      h h h  l l l l    ;clear counter with cs5
 c  h h  l h h h  l l      h h h  l l l l    ;setup for 58167 operation
 c  h l  l h h h  l h      h h h  l l l h    ;write wait 1
-c  h l  l h h h  h h      h h l  l l h h    ;wait 2
+c  h l  l h h h  h h      h h l  l l h l    ;wait 2
 c  h l  l h h h  h h      h h l  l l h h    ;3
 c  h l  l h h h  h h      h h l  l h l l    ;4
 c  h l  l h h h  h h      h h l  l h l h    ;5
@@ -97,7 +99,7 @@ c  h l  l h h h  h h      h h l  l h h h    ;7
 c  h l  l h h h  h h      h h l  h l l l    ;8
 c  h l  l h h h  h h      h h l  h l l h    ;9
 c  h l  l h h h  h h      h h l  h l h l    ;10
-c  h l  l h h h  h h      l h l  h l h h    ;hold 11 - remove wrrtc
+c  h l  l h h h  h h      l h h  h l h h    ;hold 11 - remove wrrtc
 c  h l  l h h h  l l      h h h  l l l l    ;end operation
 c  x x  x x x x  l l      h h h  l l l l    ; idle
 -------------------------------------------------------------------

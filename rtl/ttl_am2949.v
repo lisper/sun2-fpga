@@ -31,14 +31,27 @@ module ttl_am2949( inout A0,
    assign B6 = ~T_n ? A6 : 1'bz;
    assign B7 = ~T_n ? A7 : 1'bz;
 
-   assign A0 = ~R_n ? B0 : 1'bz;
-   assign A1 = ~R_n ? B1 : 1'bz;
-   assign A2 = ~R_n ? B2 : 1'bz;
-   assign A3 = ~R_n ? B3 : 1'bz;
-   assign A4 = ~R_n ? B4 : 1'bz;
-   assign A5 = ~R_n ? B5 : 1'bz;
-   assign A6 = ~R_n ? B6 : 1'bz;
-   assign A7 = ~R_n ? B7 : 1'bz;
+   // B to A.  The part takes a few ns to let go of the A pins after
+   // R\ goes away (2 ns stands for that here).  The page map RAMs are
+   // written through these buffers by the same strobe that enables
+   // them, so with no turn-off time the order in which the write ends
+   // and the bus is released is up to the simulator.  (This was not
+   // behind any failure seen so far; it removes the race.)
+   reg r_on = 0;
+   always @(R_n)
+     if (~R_n)
+       r_on = 1'b1;
+     else
+       r_on <= #2 1'b0;
+
+   assign A0 = r_on ? B0 : 1'bz;
+   assign A1 = r_on ? B1 : 1'bz;
+   assign A2 = r_on ? B2 : 1'bz;
+   assign A3 = r_on ? B3 : 1'bz;
+   assign A4 = r_on ? B4 : 1'bz;
+   assign A5 = r_on ? B5 : 1'bz;
+   assign A6 = r_on ? B6 : 1'bz;
+   assign A7 = r_on ? B7 : 1'bz;
 
 endmodule
 

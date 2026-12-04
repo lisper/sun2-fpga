@@ -28,10 +28,10 @@ module pal20X10_u211 (input I0,
 
    wire c100, c200, por, sysb, sds, initin, ren, p_halt, as, tin;
    reg q0=0, q1=0, q2=0, q3=0, q4=0, q5=0, rreq = 0, init = 0, t=0, timeout = 0;
-   
+
    // c100 /c200 /por sysb /sds /initin notused /ren /p.halt /as tin gnd
    assign c100 = CLK;
-   assign c200 = I0;
+   assign c200 = ~I0;
    assign por = ~I1;
    assign sysb = I2;
    assign sds = ~I3;
@@ -40,18 +40,18 @@ module pal20X10_u211 (input I0,
    assign p_halt = ~I7;
    assign as = ~I8;
    assign tin = I9;
-   
+
    // /oe /timeout /t /init /rreq /q5 /q4 /q3 /q2 /q1 /q0 vcc
-   assign O0 = ~q0;
-   assign O1 = ~q1;
-   assign O2 = ~q2;
-   assign O3 = ~q3;
-   assign O4 = ~q4;
-   assign O5 = ~q5;
-   assign O6 = ~rreq;
-   assign O7 = ~init;
-   assign O8 = ~t;
-   assign O9 = ~timeout;
+   assign O0 = ~OE_n ? ~q0 : 1'bz;
+   assign O1 = ~OE_n ? ~q1 : 1'bz;
+   assign O2 = ~OE_n ? ~q2 : 1'bz;
+   assign O3 = ~OE_n ? ~q3 : 1'bz;
+   assign O4 = ~OE_n ? ~q4 : 1'bz;
+   assign O5 = ~OE_n ? ~q5 : 1'bz;
+   assign O6 = ~OE_n ? ~rreq : 1'bz;
+   assign O7 = ~OE_n ? ~init : 1'bz;
+   assign O8 = ~OE_n ? ~t : 1'bz;
+   assign O9 = ~OE_n ? ~timeout : 1'bz;
 
 //
 // Macros
@@ -102,42 +102,49 @@ module pal20X10_u211 (input I0,
 //timeout	:= timeout * as +
 //	   tin * as
 
+   // A 20X10 output is the exclusive OR of two sums: "a + b :+: c" is
+   // (a | b) ^ c.
+   wire cy8   = c200 & q0;
+   wire cy16  = cy8 & q1;
+   wire cy32  = cy16 & q2;
+   wire cy64  = cy32 & q3;
+   wire cy128 = cy64 & q4;
+   wire cy256 = cy128 & q5;
+
    always @(posedge c100)
      begin
-	q0 <= q0 + por ^ // C400
-	      c200 * ~por;
-	
-	q1 <= q1 + por ^ // C800
-	      c200 * q0 * ~por;
+	q0 <= (q0 | por) ^		// C400
+	      (c200 & ~por);
 
-	q2 <= q2 + por ^ // C1600
-	      c200 * q0 * q1 * ~por;
-	
-	q3 <= q3 + por ^ // C3200
-	      c200 * q0 * q1 * q2 * ~por;
-	
-	q4 <= q4 + por ^ // C6400
-	      c200 * q0 * q1 * q2 * q3 * ~por;
+	q1 <= (q1 | por) ^		// C800
+	      (cy8 & ~por);
 
-	q5 <= q5 + por ^ // C12800
-	      c200 * q0 * q1 * q2 * q3 * q4 * ~por;
+	q2 <= (q2 | por) ^		// C1600
+	      (cy16 & ~por);
 
-	rreq <= rreq * ~ren +
-		c200 * q0 * q1 * q2 * q3 * q4 * q5 * ~ren;
+	q3 <= (q3 | por) ^		// C3200
+	      (cy32 & ~por);
 
-//	init <= init + por ^
+	q4 <= (q4 | por) ^		// C6400
+	      (cy64 & ~por);
+
+	q5 <= (q5 | por) ^		// C12800
+	      (cy128 & ~por);
+
+	rreq <= rreq & ~ren |
+		cy256 & ~ren;
+
+	init <= (init | por) ^
 		//
 		// watchdog reset!
 		//
-//		c200 * q0 * q1 * q2 * q3 * q4 * q5 * p_halt * ~sds * ~sysb * ~por;
-//temp
-	init <= (c200 * por);
-	
-	t <= t * as ^
-	     c200 * q0 * q1 * q2 * q3 * q4 * as;
-	
-	timeout <= timeout * as +
-		   tin * as;
+		(cy256 & p_halt & ~sds & ~sysb & ~por);
+
+	t <= (t & as) ^
+	     (cy128 & as);
+
+	timeout <= timeout & as |
+		   tin & as;
      end
 
 endmodule
