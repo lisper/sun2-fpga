@@ -6,7 +6,8 @@
 #   ./regress.sh chips      only the TTL part model checks (seconds)
 #   ./regress.sh sc         only the SCSI board by itself (seconds)
 #   ./regress.sh prot       only the MMU protection check (seconds)
-#   ./regress.sh unit       pals, chips, sc and prot
+#   ./regress.sh ie         only the Ethernet board by itself (seconds)
+#   ./regress.sh unit       pals, chips, sc, prot and ie
 #   ./regress.sh boot       only the PROM boot (about 2 minutes)
 #   SIM=cver ./regress.sh boot         the boot under cver (about 12 min)
 #   SIM=iverilog ./regress.sh boot     the boot under Icarus (about 25 min)
@@ -15,6 +16,8 @@
 #                           prompt (Verilator, about 1 hour; not part of
 #                           "all").  SUNOS_SD=1: through the SD card
 #                           interface instead of the file disk.
+#                           SUNOS_ETHER=1: with the Ethernet board in
+#                           a slot as well.
 #   ./regress.sh compare    the boot under Verilator, cver and Icarus at
 #                           the same time, and their results side by side
 #                           (as long as the slowest, about 25 min)
@@ -40,6 +43,10 @@
 # Protection test: tb_prot.v runs a 40 word test ROM (prot_rom_[hl].v)
 # on the board: writes to a page that is valid but not writable have to
 # end in a bus error, as user data and as supervisor data.
+#
+# Ethernet board test: ../i82586/test.sh runs ../i82586/tb_ie.v, which
+# drives mie.v over its Multibus pins the way the SunOS driver does and
+# plays the transceiver at the other side.
 #
 # SunOS boot: tb_sunos.v, the board with the SCSI board in a Multibus
 # slot.  The disk is regress_work/sunos_a.img, made here from the SunOS
@@ -186,6 +193,7 @@ sunos() {
     DEFS="-Drtl_cpu -Dnovideo -Dscc_fast -Dscc_noprint -Dp2_quiet -Dscsi"
     DEFS="$DEFS -DP2_RAM_BYTES=2097152"
     [ -n "$SUNOS_SD" ] && DEFS="$DEFS -Dscsi_sd"
+    [ -n "$SUNOS_ETHER" ] && DEFS="$DEFS -Dether"
     [ -n "$SUNOS_MAXMS" ] && DEFS="$DEFS -DMAXMS=$SUNOS_MAXMS"
     case $SIM in
     verilator)
@@ -311,16 +319,29 @@ compare() {
     [ $same = 1 ] && echo "COMPARE: all three simulators agree exactly"
 }
 
+# the Ethernet board and its 82586 by themselves (../i82586)
+ie() {
+    if IVERILOG="$IVERILOG" VVP="$VVP" CVER="$CVER" \
+	    sh ../i82586/test.sh $UNITSIM > $W/ie.txt 2>&1; then
+	echo "IE: PASS"
+    else
+	echo "IE: FAIL"
+	cat $W/ie.txt
+	rc=1
+    fi
+}
+
 case $what in
 pals) pals ;;
 chips) chips ;;
 sc) sc ;;
 prot) prot ;;
-unit) pals; chips; sc; prot ;;
+ie) ie ;;
+unit) pals; chips; sc; prot; ie ;;
 sunos) sunos ;;
 boot) boot ;;
 compare) compare ;;
-all)  pals; chips; sc; prot; boot ;;
-*)    echo "usage: regress.sh [pals|chips|sc|prot|unit|boot|compare|sunos]"; exit 2 ;;
+all)  pals; chips; sc; prot; ie; boot ;;
+*)    echo "usage: regress.sh [pals|chips|sc|prot|ie|unit|boot|compare|sunos]"; exit 2 ;;
 esac
 exit $rc

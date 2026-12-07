@@ -1,0 +1,58 @@
+// Tang Mega 138K + Dock (GW5AST-LV138PG484A).
+//
+// Known: the pins that Sipeed's udp_rgmii_send example uses
+// (github.com/sipeed/TangMega-138K-example).  That example only sends,
+// so it has no receive, management, LED or UART pins.
+//
+// NOT known: every line marked TODO.  The pin names there are
+// placeholders (none of them is a real pin) so that the tools stop
+// instead of building something wrong.  Fill them in from the Dock's
+// schematic or from Sipeed's "all pin constraints" file for the board.
+
+IO_LOC  "sys_clk" V22;
+IO_PORT "sys_clk" IO_TYPE=LVCMOS33;
+IO_LOC  "rst_n" AA13;
+IO_PORT "rst_n" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+
+// RTL8211F, RGMII
+IO_LOC  "rgmii_txc" F20;
+IO_PORT "rgmii_txc" IO_TYPE=LVCMOS33;
+IO_LOC  "rgmii_txd[0]" D21;
+IO_PORT "rgmii_txd[0]" IO_TYPE=LVCMOS33;
+IO_LOC  "rgmii_txd[1]" E21;
+IO_PORT "rgmii_txd[1]" IO_TYPE=LVCMOS33;
+IO_LOC  "rgmii_txd[2]" D22;
+IO_PORT "rgmii_txd[2]" IO_TYPE=LVCMOS33;
+IO_LOC  "rgmii_txd[3]" E22;
+IO_PORT "rgmii_txd[3]" IO_TYPE=LVCMOS33;
+IO_LOC  "rgmii_tx_ctl" F21;
+IO_PORT "rgmii_tx_ctl" IO_TYPE=LVCMOS33;
+IO_LOC  "phy_rst_n" W20;
+IO_PORT "phy_rst_n" IO_TYPE=LVCMOS33;
+// "PHY_CLK" in the example; taken to be a clock the FPGA gives the PHY
+IO_LOC  "phy_clk" V19;
+IO_PORT "phy_clk" IO_TYPE=LVCMOS33;
+
+IO_LOC  "rgmii_rxc" TODO_RXC;
+IO_PORT "rgmii_rxc" IO_TYPE=LVCMOS33;
+IO_LOC  "rgmii_rxd[0]" TODO_RXD0;
+IO_PORT "rgmii_rxd[0]" IO_TYPE=LVCMOS33;
+IO_LOC  "rgmii_rxd[1]" TODO_RXD1;
+IO_PORT "rgmii_rxd[1]" IO_TYPE=LVCMOS33;
+IO_LOC  "rgmii_rxd[2]" TODO_RXD2;
+IO_PORT "rgmii_rxd[2]" IO_TYPE=LVCMOS33;
+IO_LOC  "rgmii_rxd[3]" TODO_RXD3;
+IO_PORT "rgmii_rxd[3]" IO_TYPE=LVCMOS33;
+IO_LOC  "rgmii_rx_ctl" TODO_RX_CTL;
+IO_PORT "rgmii_rx_ctl" IO_TYPE=LVCMOS33;
+IO_LOC  "mdc" TODO_MDC;
+IO_PORT "mdc" IO_TYPE=LVCMOS33;
+IO_LOC  "mdio" TODO_MDIO;
+IO_PORT "mdio" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+
+IO_LOC  "led[0]" TODO_LED0;
+IO_PORT "led[0]" IO_TYPE=LVCMOS33;
+IO_LOC  "led[1]" TODO_LED1;
+IO_PORT "led[1]" IO_TYPE=LVCMOS33;
+IO_LOC  "uart_tx" TODO_UART_TX;
+IO_PORT "uart_tx" IO_TYPE=LVCMOS33;

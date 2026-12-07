@@ -1,0 +1,7 @@
+// "make ooc" on a GW2A-LV18PG256: any six pins will do
+IO_LOC "clk" H11;
+IO_LOC "mii_tx_clk" A9;
+IO_LOC "mii_rx_clk" M6;
+IO_LOC "sin" T13;
+IO_LOC "load" T10;
+IO_LOC "sout" M11;

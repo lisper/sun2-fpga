@@ -73,6 +73,45 @@ sunos_a.img: mkdisk.py $(TAPE1)/06 $(BOOTSD)
 autoboot: $(SIM) sunos_a.img
 	$(SIM) -prom $(PROM) -disk sunos_a.img
 
+# ---- with the Ethernet board (../../i82586) ----
+# The same machine with mie.v/i82586.v next to the processor.  "make
+# sunos_ie" boots the miniroot, brings ie0 up as 192.9.200.1 and lets
+# the host at the other end of the cable ping it; the frames go to
+# ie.pcap.
+IEDIR = ../../i82586
+IESRC = $(IEDIR)/sim_ie.v $(IEDIR)/mie.v $(IEDIR)/i82586.v \
+        $(IEDIR)/i82586_ctl.v $(IEDIR)/i82586_tx.v $(IEDIR)/i82586_rx.v \
+        $(IEDIR)/i82586_fifo.v
+
+obj_ie/Vsim_ie: ../m68010_core.v $(IESRC) $(IEDIR)/ie_wire.h sun2_sim.cpp sun2_dev.h
+	$(VERILATOR) --cc -O2 -Wno-fatal -Wno-WIDTH --Mdir obj_ie \
+	    ../m68010_core.v $(IESRC) --top-module sim_ie \
+	    --exe sun2_sim.cpp -CFLAGS "-O2 -DWITH_IE -I$(abspath $(IEDIR))"
+	$(MAKE) -C obj_ie -f Vsim_ie.mk
+
+ie: obj_ie/Vsim_ie
+
+sunos_ie: obj_ie/Vsim_ie sunos_a.img
+	obj_ie/Vsim_ie -prom $(PROM) -disk sunos_a.img -ieping 5 -iepcap ie.pcap \
+	    -x '# ' '/etc/ifconfig ie0 192.9.200.1 up\r'
+
+# ... and the same with the MII version of the chip (i82586_mii.v, for a
+# PHY such as the RTL8201F) and a PHY model in front of the cable
+IEMII = $(IEDIR)/i82586_mii.v $(IEDIR)/i82586_tx_mii.v \
+        $(IEDIR)/i82586_rx_mii.v $(IEDIR)/mii_phy_model.v
+
+obj_iemii/Vsim_ie: ../m68010_core.v $(IESRC) $(IEMII) $(IEDIR)/ie_wire.h sun2_sim.cpp sun2_dev.h
+	$(VERILATOR) --cc -O2 -Wno-fatal -Wno-WIDTH --Mdir obj_iemii -Die_mii \
+	    ../m68010_core.v $(IESRC) $(IEMII) --top-module sim_ie \
+	    --exe sun2_sim.cpp -CFLAGS "-O2 -DWITH_IE -I$(abspath $(IEDIR))"
+	$(MAKE) -C obj_iemii -f Vsim_ie.mk
+
+ie_mii: obj_iemii/Vsim_ie
+
+sunos_ie_mii: obj_iemii/Vsim_ie sunos_a.img
+	obj_iemii/Vsim_ie -prom $(PROM) -disk sunos_a.img -ieping 5 -iepcap ie.pcap \
+	    -x '# ' '/etc/ifconfig ie0 192.9.200.1 up\r'
+
 # ---- random instruction comparison against Musashi ----
 # MUSASHI is a built Musashi tree (github.com/kstenerud/Musashi: make
 # m68kops.c, then compile m68kcpu.c m68kops.c m68kdasm.c
@@ -92,6 +131,6 @@ fuzz: obj_fuzz/Vm68010_core
 	obj_fuzz/Vm68010_core -n 2000000
 
 clean:
-	rm -rf obj_dir obj_fuzz
+	rm -rf obj_dir obj_fuzz obj_ie obj_iemii
 
-.PHONY: prom fetch disk sunos autoboot fuzz clean
+.PHONY: prom fetch disk sunos autoboot ie sunos_ie ie_mii sunos_ie_mii fuzz clean

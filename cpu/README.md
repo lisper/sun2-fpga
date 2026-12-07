@@ -122,9 +122,24 @@ The disk image is written to; make it again after an unclean stop
     -t      trace every instruction;  -ta n  from clock n on
     -x "str" "text"   type text when the console has printed str
 
+`make ie` builds the same machine with the Multibus Ethernet board of
+`../i82586` (Verilog, next to the processor in the model) and a host at
+the other end of the cable; `make sunos_ie` boots the miniroot, brings
+`ie0` up and has that host ping it.  See `../i82586/README.md`.
+
+    -ie             the Ethernet board
+    -ieping n       ... and ping the Sun n times once it has been heard
+    -iepcap file    ... and write all frames to a pcap file
+
+The MMU's registers in control space are selected by A3-A1 alone.  The
+model wanted A10-A4 to be 0 as well, and the kernel does not do it that
+favour: it reads the page map entry of an address with only the low
+byte cleared.  Nothing noticed until the Ethernet driver asked for the
+entry of a buffer in the middle of a page.
+
 Known gaps: the RESET instruction does not reset the board model, so a
 reboot from SunOS ends in a double bus fault in the PROM; SunOS says
-"no TOD clock"; no keyboard, video, Ethernet or second serial port.
+"no TOD clock"; no keyboard, video or second serial port.
 
 ## In the TTL model (../rtl)
 
@@ -195,8 +210,8 @@ either strobe now makes the access a write.
 
 ## Regression tests for the TTL model
 
-`rtl/regress.sh` runs five tests (`./regress.sh`, or `pals`, `chips`,
-`sc`, `prot`, `unit`, `boot` for one of them), and `./regress.sh sunos` boots
+`rtl/regress.sh` runs six tests (`./regress.sh`, or `pals`, `chips`,
+`sc`, `prot`, `ie`, `unit`, `boot` for one of them), and `./regress.sh sunos` boots
 SunOS (see "SCSI" below):
 
 - **PAL vectors.**  Each `.pal` file ends with the designer's FUNCTION
@@ -209,6 +224,7 @@ SunOS (see "SCSI" below):
 - **SCSI board.**  `rtl/tb_sc.v`, see "SCSI" below (`regress_sc.golden`).
 - **Page protection.**  `rtl/tb_prot.v`, see "What the CPU board
   needed" below.
+- **Ethernet board.**  `i82586/tb_ie.v`, see `../i82586/README.md`.
 - **PROM boot.**  `rtl/tb_regress.v` runs the boot PROM on the Verilog
   68010 until the monitor prompt appears on the console SCC and writes
   what was printed to `regress_serial.out`, which has to match
@@ -424,3 +440,12 @@ maps a page, writes to it, takes the permissions away and writes again
 as user and as supervisor.  The first write has to reach the memory,
 the other two have to end in a bus error and must not.  It passes
 under Icarus, cver and Verilator.
+
+## Ethernet
+
+`../i82586` has a 10 Mbit MAC that looks like the Intel 82586 to
+software and the Sun Multibus Ethernet board around it, with the
+82586's serial interface or with an MII for a PHY such as the
+RTL8201F.  SunOS 3.2's `ie` driver runs on both in the fast harness
+(ARP and ping); on the TTL board model the board sits in a Multibus
+slot with `+define+ether`.  See `../i82586/README.md`.

@@ -163,7 +163,9 @@
    // level 2 is also Multibus INT2\, which the SCSI board uses
    tri1 P1_INT2_n;
    assign INT2_n = ~EN_INT2 & P1_INT2_n;
-   assign INT3_n = ~EN_INT3;
+   // ... and level 3 Multibus INT3\, for the Ethernet board
+   tri1 P1_INT3_n;
+   assign INT3_n = ~EN_INT3 & P1_INT3_n;
    // level 6: both SCCs (the console one on this board and the keyboard
    // one on the video board, which arrives over P2).  One assign,
    // because two on the same net fight whenever they differ.
@@ -1902,6 +1904,11 @@ assign AS = ~P_AS_n;
 `ifdef scsi
    // a SCSI board in the next Multibus slot
  `include "mb_sc_slot.v"
+`endif
+
+`ifdef ether
+   // ... and an Ethernet board (../i82586)
+ `include "../i82586/mb_ie_slot.v"
 `endif
 
 endmodule

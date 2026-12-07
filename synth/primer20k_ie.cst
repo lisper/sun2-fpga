@@ -1,0 +1,38 @@
+// Tang Primer 20K + Dock.  The pins are from the tables in Sipeed's
+// examples (github.com/sipeed/TangPrimer-20K-example); check them
+// against the Dock's schematic before trusting them.  That list also
+// names F10, F14 and F16 for a camera and a USB PHY: they are shared.
+
+IO_LOC  "clk27" H11;
+IO_PORT "clk27" IO_TYPE=LVCMOS33;
+IO_LOC  "rst_n" T10;
+IO_PORT "rst_n" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+
+// RTL8201F, RMII; the PHY drives the 50 MHz clock
+IO_LOC  "rmii_clk" A9;
+IO_PORT "rmii_clk" IO_TYPE=LVCMOS33;
+IO_LOC  "rmii_txd[0]" D16;
+IO_PORT "rmii_txd[0]" IO_TYPE=LVCMOS33;
+IO_LOC  "rmii_txd[1]" E14;
+IO_PORT "rmii_txd[1]" IO_TYPE=LVCMOS33;
+IO_LOC  "rmii_tx_en" E16;
+IO_PORT "rmii_tx_en" IO_TYPE=LVCMOS33;
+IO_LOC  "rmii_rxd[0]" F15;
+IO_PORT "rmii_rxd[0]" IO_TYPE=LVCMOS33;
+IO_LOC  "rmii_rxd[1]" C9;
+IO_PORT "rmii_rxd[1]" IO_TYPE=LVCMOS33;
+IO_LOC  "rmii_crs_dv" M6;
+IO_PORT "rmii_crs_dv" IO_TYPE=LVCMOS33;
+IO_LOC  "phy_rst_n" F10;
+IO_PORT "phy_rst_n" IO_TYPE=LVCMOS33;
+IO_LOC  "mdc" F14;
+IO_PORT "mdc" IO_TYPE=LVCMOS33;
+IO_LOC  "mdio" F16;
+IO_PORT "mdio" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+
+IO_LOC  "led[0]" N16;
+IO_PORT "led[0]" IO_TYPE=LVCMOS33;
+IO_LOC  "led[1]" N14;
+IO_PORT "led[1]" IO_TYPE=LVCMOS33;
+IO_LOC  "uart_tx" M11;
+IO_PORT "uart_tx" IO_TYPE=LVCMOS33;

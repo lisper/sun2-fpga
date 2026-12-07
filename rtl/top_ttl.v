@@ -55,6 +55,17 @@
 `include "sd_spi.v"
 `include "sd_card_model.v"
 `endif
+`ifdef ether
+`include "../i82586/i82586_fifo.v"
+`include "../i82586/i82586_tx.v"
+`include "../i82586/i82586_rx.v"
+`include "../i82586/i82586_ctl.v"
+`include "../i82586/i82586.v"
+`include "../i82586/i82586_tx_mii.v"
+`include "../i82586/i82586_rx_mii.v"
+`include "../i82586/i82586_mii.v"
+`include "../i82586/mie.v"
+`endif
 
 `include "sun2_ttl.v"
 

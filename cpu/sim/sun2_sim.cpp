@@ -23,6 +23,13 @@
 //     -fbdump file   the same, and write the screen to a PBM file at the end
 //     -d             report SCSI commands and bus errors on stderr
 //     -max n         stop after n clocks
+//   built with the Ethernet board (make ie; see ../../i82586):
+//     -ie            the Multibus Ethernet board at 0x88000, memory at
+//                    0xa0000, level 3; at the other end of the cable a
+//                    host, 192.9.200.2, that answers ARP and ping
+//     -ieping n      ... which, once it has heard from the Sun, pings
+//                    it n times
+//     -iepcap file   ... and writes all frames to a pcap file
 //     -x "str" "txt" when the console has printed str, type txt (\r is
 //                    return, \b a
 //                    break).  May be repeated; the pairs are used in
@@ -39,7 +46,14 @@
 #include <unistd.h>
 #include <termios.h>
 #include <poll.h>
+#ifdef WITH_IE
+#include "Vsim_ie.h"
+typedef Vsim_ie Top;
+#include "ie_wire.h"
+#else
 #include "Vm68010_core.h"
+typedef Vm68010_core Top;
+#endif
 #include "verilated.h"
 #include "sun2_dev.h"
 
@@ -74,6 +88,46 @@ static Zs zs0, zs1;                 // console; keyboard and mouse
 static Am9513 timer;
 static Tod tod;
 Sc sc;
+
+#ifdef WITH_IE
+// ---------------------------------------------------------------------
+// The Ethernet board is Verilog (../../i82586/mie.v), in the same
+// model as the processor.  One tick is one bit time on the cable: two
+// clocks for the board, one each for its transmit and receive side.
+// The board only gets ticks while something is going on.
+// ---------------------------------------------------------------------
+static Top *top;
+static bool have_ie = false;
+static EtherWire wire;
+static long ie_awake = 0;
+
+static void ie_tick()
+{
+    int rxd, crs_n, cdt_n;
+    if (wire.now < cycles) wire.now = cycles;   // its clock is the machine's
+    wire.bit(top->ie_txd, top->ie_rts_n, rxd, crs_n, cdt_n);
+    top->ie_rxd = rxd; top->ie_crs_n = crs_n; top->ie_cdt_n = cdt_n;
+    top->ie_clk = 1; top->ie_txc = 1; top->ie_rxc = 1; top->eval();
+    top->ie_clk = 0; top->eval();
+    top->ie_clk = 1; top->ie_txc = 0; top->ie_rxc = 0; top->eval();
+    top->ie_clk = 0; top->eval();
+}
+
+// a Multibus cycle
+static uint16_t ie_cycle(uint32_t a, bool bhen, bool wr, uint16_t d)
+{
+    top->ie_addr = a; top->ie_bhen = bhen; top->ie_din = d;
+    ie_tick();
+    if (wr) top->ie_mwtc = 1; else top->ie_mrdc = 1;
+    int n = 0;
+    do ie_tick(); while (!top->ie_xack && ++n < 1000);
+    uint16_t v = top->ie_dout;
+    top->ie_mwtc = top->ie_mrdc = 0;
+    do ie_tick(); while (top->ie_xack);
+    ie_awake = 4000000;
+    return v;
+}
+#endif
 
 // ---------------------------------------------------------------------
 // physical buses.  Each returns false if nothing answers (timeout).
@@ -173,6 +227,27 @@ static bool mbmem(uint32_t pa, bool rw, bool uds, bool lds, uint16_t out,
         else sc.write(pa & 0xe, uds, lds, out);
         return true;
     }
+#ifdef WITH_IE
+    // a word goes over as it is; a byte is on the low data lines, at
+    // the address with the last bit turned over
+    if (have_ie && ((pa >= 0x88000 && pa < 0x89000) ||
+                    (pa >= 0xa0000 && pa < 0xe0000))) {
+        if (trace && (pa < 0xa0000 || (!rw && out)))
+            fprintf(stderr, "ie: cpu %s %05x %c%c %04x\n", rw ? "rd" : "wr",
+                    pa, uds ? 'u' : '-', lds ? 'l' : '-', rw ? 0 : out);
+        if (uds && lds) {
+            uint16_t v = ie_cycle(pa & ~1u, true, !rw, out);
+            if (rw) in = v;
+        } else if (uds) {
+            uint16_t v = ie_cycle(pa | 1, false, !rw, out >> 8);
+            if (rw) in = (v << 8) | 0xff;
+        } else {
+            uint16_t v = ie_cycle(pa & ~1u, false, !rw, out & 0xff);
+            if (rw) in = 0xff00 | (v & 0xff);
+        }
+        return true;
+    }
+#endif
     return false;
 }
 
@@ -203,13 +278,15 @@ static bool translate(uint32_t va, bool sup, bool write, uint32_t &pte_out,
 static bool control(uint32_t a, bool rw, bool uds, bool lds, uint16_t out,
                     uint16_t &in)
 {
-    unsigned reg = a & 0x7fe;
+    // Only A3-A1 pick the register.  The kernel reads the page map
+    // entry of an address by clearing its low byte and nothing else
+    // (getpgmap), so A10-A4 can be anything.
+    unsigned reg = a & 0xe;
     unsigned idx = (a >> 11) & 0x1fff;
     unsigned seg = (ctx_user & 7) * 512 + ((a >> 15) & 511);
     uint32_t &pte = pgmap[segmap[seg] * 16 + ((a >> 11) & 15)];
     uint16_t v = 0;
 
-    if (reg >= 0x10) { in = 0; return true; }
     switch (reg) {
     case 0x0: v = pte >> 16; break;
     case 0x2: v = pte; break;
@@ -279,6 +356,9 @@ static unsigned ipl()
     if (enable & ENA_SOFT2) l = 2;
     if (sc.irq()) l = 2;
     if (enable & ENA_SOFT3) l = 3;
+#ifdef WITH_IE
+    if (have_ie && top->ie_irq) l = 3;
+#endif
     if (timer.irq5()) l = 5;
     if (zs0.irq() || zs1.irq()) l = 6;
     if (timer.irq7()) l = 7;
@@ -330,6 +410,11 @@ int main(int argc, char **argv)
                 else t += *p;
             sends.push_back(t);
         }
+#ifdef WITH_IE
+        else if (!strcmp(argv[i], "-ie")) have_ie = true;
+        else if (!strcmp(argv[i], "-ieping") && i + 1 < argc) { have_ie = true; wire.ping_count = atoi(argv[++i]); }
+        else if (!strcmp(argv[i], "-iepcap") && i + 1 < argc) { have_ie = true; wire.open_pcap(argv[++i]); }
+#endif
         else if (argv[i][0] == '+') ;
         else { fprintf(stderr, "unknown option %s\n", argv[i]); return 1; }
     }
@@ -359,9 +444,19 @@ int main(int argc, char **argv)
         atexit(restore);
     }
 
-    Vm68010_core *cpu = new Vm68010_core;
+    Top *cpu = new Top;
     cpu->clk = 0;
     cpu->reset = 1;
+#ifdef WITH_IE
+    top = cpu;
+    cpu->ie_clk = cpu->ie_txc = cpu->ie_rxc = 0;
+    cpu->ie_mrdc = cpu->ie_mwtc = cpu->ie_bhen = 0;
+    cpu->ie_rxd = cpu->ie_crs_n = cpu->ie_cdt_n = 1;
+    cpu->ie_reset = 1;
+    for (int i = 0; i < 16; i++) ie_tick();
+    cpu->ie_reset = 0;
+    wire.in = false;                    // forget what it saw before the reset
+#endif
     cpu->bus_ack = cpu->bus_berr = cpu->bus_avec = 0;
     cpu->ipl = 0;
     size_t typos = 0;
@@ -406,6 +501,12 @@ int main(int argc, char **argv)
             cpu->reset = 0;
 
         timer.tick();
+#ifdef WITH_IE
+        if (have_ie && (ie_awake > 0 || wire.busy() || cpu->ie_irq)) {
+            ie_tick();
+            ie_awake--;
+        }
+#endif
         if ((cycles & 0x3ff) == 0) {
             sc.poll();
             // console input
@@ -455,6 +556,12 @@ int main(int argc, char **argv)
         fclose(f);
     }
     printf("\n[%ld clocks, pc=%06x]\n", cycles, cpu->dbg_pc & 0xffffff);
+#ifdef WITH_IE
+    if (have_ie)
+        printf("[ie: %d frames from the Sun (%d bad), %d to it, %d collisions, "
+               "%d of %d echo replies]\n", wire.frames_in, wire.frames_bad,
+               wire.frames_out, wire.collisions, wire.ping_ok, wire.ping_count);
+#endif
     cpu->final();
     delete cpu;
     return rc;
